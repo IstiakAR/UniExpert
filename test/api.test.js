@@ -44,11 +44,12 @@ beforeEach(() => {
   db.exec(`
     DELETE FROM sessions;
     DELETE FROM post_likes;
+    DELETE FROM post_comments;
     DELETE FROM requests;
     DELETE FROM posts;
     DELETE FROM users;
     DELETE FROM sqlite_sequence
-      WHERE name IN ('users', 'posts', 'requests');
+      WHERE name IN ('users', 'posts', 'requests', 'post_comments');
   `)
   sequence = 0
 })
@@ -105,12 +106,12 @@ function createUser({
   email,
   role = 'student',
   status = 'verified',
-  campus = 'Stanford Campus',
+  campus = 'University of Dhaka',
   headline = null,
   expertise = null,
   password = PASSWORD,
 } = {}) {
-  const finalEmail = email ?? `user${++sequence}@stanford.edu`
+  const finalEmail = email ?? `user${++sequence}@du.ac.bd`
   const hash = password === PASSWORD ? PASSWORD_HASH : hashPassword(password)
   const { lastInsertRowid } = db
     .prepare(
@@ -134,7 +135,7 @@ async function login(user, { remember = true, password = PASSWORD } = {}) {
 async function register(overrides = {}) {
   const body = {
     name: 'New Student',
-    email: `new${++sequence}@stanford.edu`,
+    email: `new${++sequence}@du.ac.bd`,
     password: PASSWORD,
     role: 'student',
     ...overrides,
@@ -155,7 +156,7 @@ describe('Authentication', () => {
 
     assert.equal(res.status, 201)
     assert.equal(res.data.user.email, email)
-    assert.equal(res.data.user.campus, 'Stanford Campus')
+    assert.equal(res.data.user.campus, 'University of Dhaka')
     assert.equal(res.data.user.status, 'verified')
     assert.equal(res.data.user.role, 'student')
     assert.equal(res.data.user.password_hash, undefined)
@@ -171,24 +172,28 @@ describe('Authentication', () => {
   })
 
   test('rejects duplicate email registration', async () => {
-    await register({ email: 'duplicate@mit.edu' })
-    const second = await register({ email: 'duplicate@mit.edu' })
+    await register({ email: 'duplicate@du.ac.bd' })
+    const second = await register({ email: 'duplicate@du.ac.bd' })
 
     assert.equal(second.res.status, 409)
     assert.match(second.res.data.error, /already registered/i)
     assert.equal(count('users'), 1)
   })
 
-  test('rejects non-academic email domains', async () => {
-    const { res } = await register({ email: 'student@gmail.com' })
+  test('rejects emails outside the University of Dhaka', async () => {
+    const personal = await register({ email: 'student@gmail.com' })
+    assert.equal(personal.res.status, 400)
+    assert.match(personal.res.data.error, /University of Dhaka/i)
 
-    assert.equal(res.status, 400)
-    assert.match(res.data.error, /university-only/i)
+    const otherCampus = await register({ email: 'student@stanford.edu' })
+    assert.equal(otherCampus.res.status, 400)
+    assert.match(otherCampus.res.data.error, /du\.ac\.bd/i)
+
     assert.equal(count('users'), 0)
   })
 
   test('logs in with the correct credentials and rejects bad ones', async () => {
-    const user = createUser({ email: 'login@stanford.edu' })
+    const user = createUser({ email: 'login@du.ac.bd' })
 
     const success = await login(user)
     assert.equal(success.res.status, 200)
@@ -199,13 +204,13 @@ describe('Authentication', () => {
     assert.equal(wrongPassword.res.status, 401)
 
     const unknown = await http('POST', '/api/auth/login', {
-      body: { email: 'nobody@stanford.edu', password: PASSWORD },
+      body: { email: 'nobody@du.ac.bd', password: PASSWORD },
     })
     assert.equal(unknown.status, 401)
   })
 
   test('Remember Me controls cookie persistence', async () => {
-    const user = createUser({ email: 'remember@stanford.edu' })
+    const user = createUser({ email: 'remember@du.ac.bd' })
 
     const remembered = await login(user, { remember: true })
     assert.match(sessionSetCookie(remembered.res), /Max-Age=604800/)
@@ -216,7 +221,7 @@ describe('Authentication', () => {
   })
 
   test('rejects tampered, expired, and revoked sessions', async () => {
-    const user = createUser({ email: 'sessions@stanford.edu' })
+    const user = createUser({ email: 'sessions@du.ac.bd' })
     const { cookie, res } = await login(user)
     assert.equal(res.status, 200)
 
@@ -254,7 +259,7 @@ describe('Authentication', () => {
   })
 
   test('logout revokes the session, not just the cookie', async () => {
-    const user = createUser({ email: 'logout@stanford.edu' })
+    const user = createUser({ email: 'logout@du.ac.bd' })
     const { cookie } = await login(user)
     assert.equal(count('sessions'), 1)
 
@@ -291,7 +296,7 @@ describe('Authentication', () => {
 
 describe('Authorization', () => {
   test('students cannot use admin endpoints', async () => {
-    const student = createUser({ email: 'student@stanford.edu' })
+    const student = createUser({ email: 'student@du.ac.bd' })
     const { cookie } = await login(student)
 
     const queue = await http('GET', '/api/admin/pending', { cookie })
@@ -308,7 +313,7 @@ describe('Authorization', () => {
   test('an unverified mentor stays hidden and cannot receive requests', async () => {
     const { res } = await register({
       role: 'expert',
-      email: 'pending@mit.edu',
+      email: 'pending@du.ac.bd',
       headline: 'ML researcher',
       expertise: 'Machine Learning',
     })
@@ -316,7 +321,7 @@ describe('Authorization', () => {
     assert.equal(res.data.user.status, 'pending')
 
     const mentorId = res.data.user.id
-    const student = createUser({ email: 'asker@stanford.edu' })
+    const student = createUser({ email: 'asker@du.ac.bd' })
     const { cookie } = await login(student)
 
     const search = await http('GET', '/api/experts')
@@ -338,7 +343,7 @@ describe('Authorization', () => {
 
   test('admin verification publishes a pending mentor', async () => {
     const pending = createUser({
-      email: 'verify@mit.edu',
+      email: 'verify@du.ac.bd',
       name: 'Pending Mentor',
       role: 'expert',
       status: 'pending',
@@ -346,7 +351,7 @@ describe('Authorization', () => {
       headline: 'Data scientist',
       expertise: 'Data Science',
     })
-    const admin = createUser({ email: 'admin@uniexpert.dev', role: 'admin' })
+    const admin = createUser({ email: 'admin@du.ac.bd', role: 'admin' })
     const { cookie } = await login(admin)
 
     const queue = await http('GET', '/api/admin/pending', { cookie })
@@ -368,30 +373,30 @@ describe('Authorization', () => {
   test('mentor registration rules are enforced by the server', async () => {
     const noHeadline = await register({
       role: 'expert',
-      email: 'noheadline@mit.edu',
+      email: 'noheadline@du.ac.bd',
       expertise: 'Design',
     })
     assert.equal(noHeadline.res.status, 400)
 
     const noExpertise = await register({
       role: 'expert',
-      email: 'noexpertise@mit.edu',
+      email: 'noexpertise@du.ac.bd',
       headline: 'Product designer',
     })
     assert.equal(noExpertise.res.status, 400)
 
     const escalation = await register({
       role: 'admin',
-      email: 'sneaky@mit.edu',
+      email: 'sneaky@du.ac.bd',
     })
     assert.equal(escalation.res.status, 400)
     assert.equal(count('users'), 0)
   })
 
   test('only the author or an admin can delete a post', async () => {
-    const author = createUser({ email: 'author@stanford.edu' })
-    const other = createUser({ email: 'other@stanford.edu' })
-    const admin = createUser({ email: 'admin2@uniexpert.dev', role: 'admin' })
+    const author = createUser({ email: 'author@du.ac.bd' })
+    const other = createUser({ email: 'other@du.ac.bd' })
+    const admin = createUser({ email: 'admin2@du.ac.bd', role: 'admin' })
 
     const authorLogin = await login(author)
     const otherLogin = await login(other)
@@ -415,16 +420,16 @@ describe('Authorization', () => {
   })
 
   test('only the requested mentor or an admin can answer a request', async () => {
-    const student = createUser({ email: 'ask@stanford.edu' })
+    const student = createUser({ email: 'ask@du.ac.bd' })
     const mentor = createUser({
-      email: 'mentor@stanford.edu',
+      email: 'mentor@du.ac.bd',
       name: 'Mentor One',
       role: 'expert',
       headline: 'Engineer',
       expertise: 'Systems',
     })
     const otherMentor = createUser({
-      email: 'othermentor@mit.edu',
+      email: 'othermentor@du.ac.bd',
       name: 'Mentor Two',
       role: 'expert',
       campus: 'MIT Campus',
@@ -467,7 +472,7 @@ describe('Authorization', () => {
 
 describe('Posts', () => {
   test('creates a valid post and rejects invalid bodies', async () => {
-    const student = createUser({ email: 'poster@stanford.edu' })
+    const student = createUser({ email: 'poster@du.ac.bd' })
     const { cookie } = await login(student)
 
     const created = await http('POST', '/api/posts', {
@@ -492,8 +497,8 @@ describe('Posts', () => {
   })
 
   test('toggles likes and reports the correct count', async () => {
-    const author = createUser({ email: 'liked@stanford.edu' })
-    const reader = createUser({ email: 'liker@stanford.edu' })
+    const author = createUser({ email: 'liked@du.ac.bd' })
+    const reader = createUser({ email: 'liker@du.ac.bd' })
     const authorLogin = await login(author)
     const readerLogin = await login(reader)
 
@@ -518,7 +523,7 @@ describe('Posts', () => {
   })
 
   test('validates post ids and missing posts', async () => {
-    const student = createUser({ email: 'ids@stanford.edu' })
+    const student = createUser({ email: 'ids@du.ac.bd' })
     const { cookie } = await login(student)
 
     const invalid = await http('POST', '/api/posts/not-a-number/like', {
@@ -531,8 +536,8 @@ describe('Posts', () => {
   })
 
   test('deleting a post cascades its likes', async () => {
-    const author = createUser({ email: 'cascade@stanford.edu' })
-    const reader = createUser({ email: 'cascade2@stanford.edu' })
+    const author = createUser({ email: 'cascade@du.ac.bd' })
+    const reader = createUser({ email: 'cascade2@du.ac.bd' })
     const authorLogin = await login(author)
     const readerLogin = await login(reader)
 
@@ -562,14 +567,62 @@ describe('Posts', () => {
       count('post_likes', 'WHERE post_id = ?', [postId]),
       0,
     )
+    assert.equal(
+      count('post_comments', 'WHERE post_id = ?', [postId]),
+      0,
+    )
+  })
+
+  test('adds replies and reports the comment count on the feed', async () => {
+    const author = createUser({ email: 'thread@du.ac.bd' })
+    const reader = createUser({ email: 'replier@du.ac.bd' })
+    const authorLogin = await login(author)
+    const readerLogin = await login(reader)
+
+    const created = await http('POST', '/api/posts', {
+      cookie: authorLogin.cookie,
+      body: { body: 'Would you attend a Thursday study group?', tag: 'Study Group' },
+    })
+    const postId = created.data.posts[0].id
+    assert.equal(created.data.posts[0].commentCount, 0)
+
+    const reply = await http('POST', `/api/posts/${postId}/comments`, {
+      cookie: readerLogin.cookie,
+      body: { body: 'Thursday works for me.' },
+    })
+    assert.equal(reply.status, 201)
+    assert.equal(reply.data.comments.length, 1)
+    assert.equal(reply.data.comments[0].body, 'Thursday works for me.')
+    assert.equal(reply.data.comments[0].author.name, reader.name)
+
+    const feed = await http('GET', '/api/posts', { cookie: authorLogin.cookie })
+    assert.equal(feed.data.posts[0].commentCount, 1)
+
+    const thread = await http('GET', `/api/posts/${postId}/comments`, {
+      cookie: authorLogin.cookie,
+    })
+    assert.equal(thread.status, 200)
+    assert.equal(thread.data.comments.length, 1)
+
+    const short = await http('POST', `/api/posts/${postId}/comments`, {
+      cookie: readerLogin.cookie,
+      body: { body: 'x' },
+    })
+    assert.equal(short.status, 400)
+
+    const missing = await http('POST', '/api/posts/999999/comments', {
+      cookie: readerLogin.cookie,
+      body: { body: 'Anyone there?' },
+    })
+    assert.equal(missing.status, 404)
   })
 })
 
 describe('Mentorship', () => {
   test('creates a request and exposes it to both sides', async () => {
-    const student = createUser({ email: 'mentee@stanford.edu' })
+    const student = createUser({ email: 'mentee@du.ac.bd' })
     const mentor = createUser({
-      email: 'mentor2@stanford.edu',
+      email: 'mentor2@du.ac.bd',
       role: 'expert',
       headline: 'Researcher',
       expertise: 'ML',
@@ -601,9 +654,9 @@ describe('Mentorship', () => {
   })
 
   test('rejects duplicate pending requests and self requests', async () => {
-    const student = createUser({ email: 'dupe@stanford.edu' })
+    const student = createUser({ email: 'dupe@du.ac.bd' })
     const mentor = createUser({
-      email: 'dupe-mentor@stanford.edu',
+      email: 'dupe-mentor@du.ac.bd',
       role: 'expert',
       headline: 'Advisor',
       expertise: 'Economics',
@@ -638,10 +691,10 @@ describe('Mentorship', () => {
   })
 
   test('accepts and declines pending requests once', async () => {
-    const student = createUser({ email: 'decision@stanford.edu' })
-    const otherStudent = createUser({ email: 'decision2@stanford.edu' })
+    const student = createUser({ email: 'decision@du.ac.bd' })
+    const otherStudent = createUser({ email: 'decision2@du.ac.bd' })
     const mentor = createUser({
-      email: 'decision-mentor@stanford.edu',
+      email: 'decision-mentor@du.ac.bd',
       role: 'expert',
       headline: 'Founder',
       expertise: 'Startups',
@@ -689,7 +742,7 @@ describe('Mentorship', () => {
   })
 
   test('validates request ids, statuses, and targets', async () => {
-    const student = createUser({ email: 'validate@stanford.edu' })
+    const student = createUser({ email: 'validate@du.ac.bd' })
     const { cookie } = await login(student)
 
     const badId = await http('PATCH', '/api/requests/nope', {
@@ -725,7 +778,7 @@ describe('Data integrity and API reliability', () => {
       1,
     )
 
-    const student = createUser({ email: 'fk@stanford.edu' })
+    const student = createUser({ email: 'fk@du.ac.bd' })
     assert.throws(
       () =>
         db
@@ -738,7 +791,7 @@ describe('Data integrity and API reliability', () => {
   })
 
   test('unique emails are enforced at the database level', () => {
-    createUser({ email: 'unique@stanford.edu' })
+    createUser({ email: 'unique@du.ac.bd' })
     assert.throws(
       () =>
         db
@@ -748,10 +801,10 @@ describe('Data integrity and API reliability', () => {
           )
           .run(
             'Duplicate',
-            'unique@stanford.edu',
+            'unique@du.ac.bd',
             PASSWORD_HASH,
             'student',
-            'Stanford Campus',
+            'University of Dhaka',
             'verified',
           ),
       /UNIQUE constraint failed/,
@@ -759,13 +812,13 @@ describe('Data integrity and API reliability', () => {
   })
 
   test('statistics track approvals, posts, and requests', async () => {
-    const admin = createUser({ email: 'stats-admin@uniexpert.dev', role: 'admin' })
+    const admin = createUser({ email: 'stats-admin@du.ac.bd', role: 'admin' })
     const adminLogin = await login(admin)
 
-    const student = await register({ email: 'stats@stanford.edu' })
+    const student = await register({ email: 'stats@du.ac.bd' })
     const mentor = await register({
       role: 'expert',
-      email: 'stats-mentor@mit.edu',
+      email: 'stats-mentor@du.ac.bd',
       headline: 'Data scientist',
       expertise: 'SQL',
     })
@@ -774,7 +827,7 @@ describe('Data integrity and API reliability', () => {
     assert.equal(stats.data.students, 1)
     assert.equal(stats.data.experts, 0)
     assert.equal(stats.data.pending, 1)
-    assert.equal(stats.data.campuses, 2)
+    assert.equal(stats.data.campuses, 1)
 
     await http('PATCH', `/api/admin/users/${mentor.res.data.user.id}/approve`, {
       cookie: adminLogin.cookie,

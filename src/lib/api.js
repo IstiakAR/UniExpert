@@ -47,6 +47,9 @@ export const api = {
   createPost: (body, tag) =>
     request('/api/posts', { method: 'POST', body: { body, tag } }),
   likePost: (id) => request(`/api/posts/${id}/like`, { method: 'POST' }),
+  comments: (id) => request(`/api/posts/${id}/comments`),
+  createComment: (id, body) =>
+    request(`/api/posts/${id}/comments`, { method: 'POST', body: { body } }),
   deletePost: (id) => request(`/api/posts/${id}`, { method: 'DELETE' }),
 
   requests: () => request('/api/requests'),

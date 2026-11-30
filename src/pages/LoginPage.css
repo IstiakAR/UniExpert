@@ -305,7 +305,7 @@
   font-size: 0.95rem;
   font-weight: 500;
   line-height: 1.6;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .showcase-proof {
@@ -358,7 +358,7 @@
   margin: 0;
   font-size: 0.85rem;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .proof-text strong {
@@ -429,7 +429,7 @@
   font-size: 0.9rem;
   font-weight: 500;
   line-height: 1.5;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 /* Outlined secondary button, same height as the inputs. */
@@ -464,7 +464,7 @@
 
 .sso-arrow {
   margin-left: auto;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.86);
   transition: transform 0.25s var(--ease-out), color 0.25s var(--ease-out);
 }
 
@@ -492,7 +492,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 /* ---------- Form ---------- */
@@ -613,7 +613,7 @@
 }
 
 .input-shell input::placeholder {
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 #login-email {
@@ -632,7 +632,7 @@
   border-radius: 0.45rem;
   font-size: 0.68rem;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.86);
   background: rgba(255, 255, 255, 0.08);
   pointer-events: none;
   transition: border-color 0.25s var(--ease-out), color 0.25s var(--ease-out);
@@ -650,7 +650,7 @@
   place-items: center;
   padding: 0.15rem;
   border: 0;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.86);
   background: none;
   cursor: pointer;
   transition: color 0.25s var(--ease-out);
@@ -673,7 +673,7 @@
   margin-top: 0.4rem;
   font-size: 0.78rem;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.86);
   cursor: pointer;
   user-select: none;
 }
@@ -836,7 +836,7 @@
   margin: 0;
   font-size: 0.85rem;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .signup-link {
@@ -882,7 +882,7 @@
   align-items: center;
   font-size: 0.78rem;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .footer-links {
@@ -1002,7 +1002,7 @@
   font: inherit;
   font-size: 0.8rem;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgba(255, 255, 255, 0.86);
   background: transparent;
   cursor: pointer;
   transition: color 0.25s var(--ease-out), background 0.25s var(--ease-out),
@@ -1061,7 +1061,7 @@ button.signup-link {
 .demo-hint {
   margin: 0.75rem 0 0;
   font-size: 0.72rem;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .demo-hint button {

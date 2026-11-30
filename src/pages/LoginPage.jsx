@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ArrowRight,
   Backpack,
@@ -14,33 +14,9 @@ import CampusIllustration from '../components/CampusIllustration'
 import { api } from '../lib/api'
 import './LoginPage.css'
 
-const KNOWN_CAMPUSES = {
-  'du.ac.bd': 'University of Dhaka',
-  'stanford.edu': 'Stanford',
-  'mit.edu': 'MIT',
-  'berkeley.edu': 'UC Berkeley',
-  'harvard.edu': 'Harvard',
-  'ox.ac.uk': 'Oxford',
-  'cam.ac.uk': 'Cambridge',
-  'columbia.edu': 'Columbia',
-  'nyu.edu': 'NYU',
-  'ucla.edu': 'UCLA',
-}
-
-function campusFromEmail(value) {
-  if (!value.includes('@')) return null
-  const domain = value.split('@')[1]?.toLowerCase().trim()
-  if (!domain) return null
-  if (KNOWN_CAMPUSES[domain]) return `${KNOWN_CAMPUSES[domain]} Campus`
-  if (
-    domain.endsWith('.edu') ||
-    domain.endsWith('.ac.uk') ||
-    domain.endsWith('.ac.bd') ||
-    domain.endsWith('.edu.bd')
-  ) {
-    return `${domain.split('.')[0].toUpperCase()} Student`
-  }
-  return null
+function isDuEmail(value) {
+  if (!value.includes('@')) return false
+  return value.split('@')[1]?.toLowerCase().trim() === 'du.ac.bd'
 }
 
 const PROOF_AVATARS = [
@@ -50,47 +26,11 @@ const PROOF_AVATARS = [
   { initials: 'TW', background: 'linear-gradient(135deg, #ec4899, #8b5cf6)' },
 ]
 
-// Counts up once on mount, easing out. Static for reduced-motion users.
-function CountUp({ to, suffix = '' }) {
-  const prefersReduced = window.matchMedia(
-    '(prefers-reduced-motion: reduce)',
-  ).matches
-  const [value, setValue] = useState(prefersReduced ? to : 0)
-
-  useEffect(() => {
-    if (prefersReduced) return undefined
-
-    let frame = 0
-    const start = performance.now()
-    const duration = 1400
-
-    const tick = (now) => {
-      const progress = Math.min((now - start) / duration, 1)
-      const eased = 1 - Math.pow(1 - progress, 3)
-      setValue(Math.round(to * eased))
-      if (progress < 1) frame = requestAnimationFrame(tick)
-    }
-
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [to, prefersReduced])
-
-  return (
-    <>
-      {value}
-      {suffix}
-    </>
-  )
-}
-
 export default function LoginPage({ onAuthenticated }) {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
-  const [role, setRole] = useState('student')
-  const [headline, setHeadline] = useState('')
-  const [expertise, setExpertise] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [remember, setRemember] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -98,7 +38,7 @@ export default function LoginPage({ onAuthenticated }) {
   const [error, setError] = useState('')
   const panelRef = useRef(null)
 
-  const campus = campusFromEmail(email)
+  const isDu = isDuEmail(email)
   const isJoin = mode === 'register'
 
   function switchMode(next) {
@@ -120,9 +60,7 @@ export default function LoginPage({ onAuthenticated }) {
             name: name.trim(),
             email: email.trim(),
             password,
-            role,
-            headline: headline.trim(),
-            expertise: expertise.trim(),
+            role: 'student',
           })
         : await api.login(email.trim(), password, remember)
 
@@ -177,7 +115,8 @@ export default function LoginPage({ onAuthenticated }) {
           </div>
 
           <p className="showcase-copy reveal" style={{ '--i': 2 }}>
-            Find mentors, alumni, and study partners from your campus.
+            Campus life, events, internships and jobs — built for University of
+            Dhaka students and alumni.
           </p>
 
           <div className="showcase-proof reveal" style={{ '--i': 3 }}>
@@ -191,17 +130,11 @@ export default function LoginPage({ onAuthenticated }) {
                   {avatar.initials}
                 </span>
               ))}
-              <span className="avatar avatar-more">+496</span>
+              <span className="avatar avatar-more">DU</span>
             </div>
             <p className="proof-text">
-              <strong>
-                <CountUp to={500} suffix="+" />
-              </strong>{' '}
-              alumni mentors across{' '}
-              <strong>
-                <CountUp to={12} />
-              </strong>{' '}
-              universities
+              One campus. <strong>Your people.</strong> A feed made for Dhaka
+              University.
             </p>
           </div>
         </section>
@@ -218,8 +151,8 @@ export default function LoginPage({ onAuthenticated }) {
             </h1>
             <p className="panel-sub">
               {isJoin
-                ? 'University email required — that is what keeps this network exclusive.'
-                : 'Sign in with your university email to continue.'}
+                ? 'A University of Dhaka email is all you need to join.'
+                : 'Sign in with your University of Dhaka email.'}
             </p>
           </div>
 
@@ -231,7 +164,7 @@ export default function LoginPage({ onAuthenticated }) {
           >
             <GraduationCap size={18} />
             <span>
-              {isJoin ? 'Use a demo campus account' : 'Sign in with University SSO'}
+              {isJoin ? 'Use a demo DU account' : 'Sign in with DU email'}
             </span>
             <ArrowRight size={18} className="sso-arrow" />
           </button>
@@ -269,10 +202,10 @@ export default function LoginPage({ onAuthenticated }) {
                   <Mail size={18} />
                   Campus Email
                 </label>
-                {campus && (
+                {isDu && (
                   <span className="campus-pill">
                     <Backpack size={14} />
-                    {campus}
+                    University of Dhaka
                   </span>
                 )}
               </div>
@@ -281,12 +214,12 @@ export default function LoginPage({ onAuthenticated }) {
                   id="login-email"
                   type="email"
                   autoComplete="email"
-                  placeholder="name@university.edu"
+                  placeholder="name@du.ac.bd"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   required
                 />
-                <span className="edu-tag">.edu</span>
+                <span className="edu-tag">du.ac.bd</span>
               </div>
             </div>
 
@@ -334,62 +267,9 @@ export default function LoginPage({ onAuthenticated }) {
             </div>
 
             {isJoin && (
-              <>
-                <div className="field reveal" style={{ '--i': 9 }}>
-                  <span className="field-label">I am joining as</span>
-                  <div className="segmented">
-                    <button
-                      type="button"
-                      className={role === 'student' ? 'is-active' : undefined}
-                      onClick={() => setRole('student')}
-                    >
-                      Student
-                    </button>
-                    <button
-                      type="button"
-                      className={role === 'expert' ? 'is-active' : undefined}
-                      onClick={() => setRole('expert')}
-                    >
-                      Mentor
-                    </button>
-                  </div>
-                </div>
-
-                {role === 'expert' && (
-                  <div className="field reveal" style={{ '--i': 10 }}>
-                    <div className="label-row">
-                      <label htmlFor="join-headline">Mentor Headline</label>
-                    </div>
-                    <div className="input-shell">
-                      <input
-                        id="join-headline"
-                        type="text"
-                        placeholder="ML researcher · Human-centered AI"
-                        value={headline}
-                        onChange={(event) => setHeadline(event.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="label-row label-row--spaced">
-                      <label htmlFor="join-expertise">Areas of Expertise</label>
-                    </div>
-                    <div className="input-shell">
-                      <input
-                        id="join-expertise"
-                        type="text"
-                        placeholder="Machine Learning, Python, Research"
-                        value={expertise}
-                        onChange={(event) => setExpertise(event.target.value)}
-                        required
-                      />
-                    </div>
-                    <p className="field-hint">
-                      Mentor profiles are verified by the campus team before they
-                      appear in the network.
-                    </p>
-                  </div>
-                )}
-              </>
+              <p className="field-hint join-hint">
+                Only University of Dhaka email addresses can join.
+              </p>
             )}
 
             {!isJoin && (
@@ -443,7 +323,7 @@ export default function LoginPage({ onAuthenticated }) {
 
             {signedIn && (
               <p className="notice" role="status">
-                Taking you to your campus dashboard…
+                Taking you to your University of Dhaka feed…
               </p>
             )}
           </form>

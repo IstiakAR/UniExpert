@@ -1,27 +1,101 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
+  ArrowUp,
   BadgeCheck,
-  Check,
+  BookOpen,
+  BriefcaseBusiness,
+  CalendarDays,
   Clock,
+  Flame,
   GraduationCap,
-  Heart,
-  Inbox,
-  LayoutGrid,
+  Home,
   LogOut,
-  MapPin,
+  MessageCircle,
   MessageSquare,
+  MessageSquareReply,
+  Palette,
+  Radio,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
   Users,
   X,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import './DashboardPage.css'
 
-const TAGS = ['General', 'Research', 'Design', 'Careers', 'Study Group', 'Events']
+const TAGS = [
+  'General',
+  'Research',
+  'Design',
+  'Careers',
+  'Study Group',
+  'Events',
+  'Internships',
+  'Jobs',
+]
+
+const CATEGORIES = [
+  { id: 'all', label: 'All posts', tags: null },
+  { id: 'campus-life', label: 'Campus Life', tags: ['General', 'Study Group'] },
+  { id: 'events', label: 'Events', tags: ['Events'] },
+  { id: 'internships', label: 'Internships', tags: ['Internships'] },
+  { id: 'jobs', label: 'Jobs', tags: ['Jobs'] },
+]
+
+const GROUPS = [
+  {
+    tag: 'General',
+    name: 'Campus Life',
+    note: 'Everything happening around Dhaka University.',
+    icon: Home,
+  },
+  {
+    tag: 'Study Group',
+    name: 'Study Groups',
+    note: 'Course notes, revision plans, study partners.',
+    icon: BookOpen,
+  },
+  {
+    tag: 'Events',
+    name: 'Events & Clubs',
+    note: 'Seminars, culture nights, and club meetups.',
+    icon: CalendarDays,
+  },
+  {
+    tag: 'Internships',
+    name: 'Internships',
+    note: 'Summer placements and application tips.',
+    icon: BriefcaseBusiness,
+  },
+  {
+    tag: 'Jobs',
+    name: 'Jobs',
+    note: 'Graduate roles and campus hiring.',
+    icon: BriefcaseBusiness,
+  },
+  {
+    tag: 'Careers',
+    name: 'Career Prep',
+    note: 'Interviews, CVs, and breaking into industry.',
+    icon: BriefcaseBusiness,
+  },
+  {
+    tag: 'Research',
+    name: 'Research Circle',
+    note: 'Papers, supervisors, and thesis life.',
+    icon: GraduationCap,
+  },
+  {
+    tag: 'Design',
+    name: 'Design House',
+    note: 'Portfolios, critiques, and creative work.',
+    icon: Palette,
+  },
+]
 
 const AVATAR_PAIRS = [
   ['#a855f7', '#6366f1'],
@@ -48,10 +122,15 @@ function avatarStyle(name = '') {
   return { background: `linear-gradient(135deg, ${from}, ${to})` }
 }
 
+function dateValue(value) {
+  if (!value) return Date.now()
+  const iso = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`
+  return new Date(iso).getTime()
+}
+
 function timeAgo(value) {
   if (!value) return ''
-  const iso = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  const minutes = Math.round((Date.now() - dateValue(value)) / 60000)
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${minutes}m ago`
   const hours = Math.round(minutes / 60)
@@ -59,10 +138,21 @@ function timeAgo(value) {
   return `${Math.round(hours / 24)}d ago`
 }
 
-const statusChip = {
-  pending: 'dash-chip dash-chip--gold',
-  accepted: 'dash-chip dash-chip--green',
-  declined: 'dash-chip dash-chip--red',
+// Blind-style cards lead with a headline; pull the first sentence out of the
+// post body so longer thoughts still get a scannable title.
+function postParts(body = '') {
+  const match = body.match(/^(.{12,120}?[.!?])\s+(\S[\s\S]*)$/)
+  if (match) return { title: match[1], body: match[2] }
+  return { title: null, body }
+}
+
+function hotScore(post) {
+  const ageHours = Math.max(0, (Date.now() - dateValue(post.createdAt)) / 3600000)
+  return (
+    (post.likes || 0) * 4 +
+    (post.commentCount || 0) * 3 +
+    Math.max(0, 72 - ageHours) / 6
+  )
 }
 
 function Avatar({ name, size = 'md' }) {
@@ -74,102 +164,6 @@ function Avatar({ name, size = 'md' }) {
     >
       {initials(name)}
     </span>
-  )
-}
-
-function Stat({ icon: Icon, label, value }) {
-  return (
-    <div className="dash-stat">
-      <span className="dash-stat-icon">
-        <Icon size={17} />
-      </span>
-      <div>
-        <strong>{value}</strong>
-        <span>{label}</span>
-      </div>
-    </div>
-  )
-}
-
-function MentorCard({ expert, user, onRequest, index }) {
-  const canRequest = user.role === 'student'
-  const skills = (expert.expertise || '')
-    .split(',')
-    .map((skill) => skill.trim())
-    .filter(Boolean)
-
-  return (
-    <article className="dash-mentor dash-fade" style={{ '--i': index }}>
-      <div className="dash-mentor-top">
-        <Avatar name={expert.name} size="lg" />
-        <div className="dash-mentor-id">
-          <strong>{expert.name}</strong>
-          <span>
-            <MapPin size={12} />
-            {expert.campus}
-          </span>
-        </div>
-      </div>
-
-      <p className="dash-mentor-headline">{expert.headline}</p>
-
-      {skills.length > 0 && (
-        <div className="dash-tags">
-          {skills.map((skill) => (
-            <span key={skill} className="dash-tag">
-              {skill}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="dash-mentor-foot">
-        {!canRequest ? null : expert.openRequest ? (
-          <span className="dash-chip dash-chip--gold">
-            <Clock size={13} />
-            Request pending
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="dash-btn dash-btn--sm"
-            onClick={() => onRequest(expert)}
-          >
-            Request mentorship
-            <ArrowRight size={14} />
-          </button>
-        )}
-      </div>
-    </article>
-  )
-}
-
-function PostCard({ post, onLike }) {
-  return (
-    <article className="dash-post dash-fade">
-      <header className="dash-post-head">
-        <Avatar name={post.author.name} size="sm" />
-        <div className="dash-post-id">
-          <strong>{post.author.name}</strong>
-          <span>
-            {post.author.campus} · {timeAgo(post.createdAt)}
-          </span>
-        </div>
-        {post.tag && <span className="dash-tag">{post.tag}</span>}
-      </header>
-      <p className="dash-post-body">{post.body}</p>
-      <footer className="dash-post-foot">
-        <button
-          type="button"
-          className={`dash-like${post.liked ? ' is-liked' : ''}`}
-          onClick={() => onLike(post.id)}
-          aria-pressed={post.liked}
-        >
-          <Heart size={15} fill={post.liked ? 'currentColor' : 'none'} />
-          {post.likes}
-        </button>
-      </footer>
-    </article>
   )
 }
 
@@ -199,7 +193,7 @@ function Composer({ user, onCreate }) {
       <div className="dash-composer-head">
         <Avatar name={user.name} size="sm" />
         <span>
-          Share something with <strong>{user.campus}</strong>
+          Share with <strong>University of Dhaka</strong>
         </span>
       </div>
       <textarea
@@ -237,370 +231,466 @@ function Composer({ user, onCreate }) {
   )
 }
 
-function RequestsView({ requests, user, onRespond }) {
-  const list = user.role === 'student' ? requests.outgoing : requests.incoming
-  const heading = user.role === 'student' ? 'Requests you sent' : 'Requests for you'
-
-  return (
-    <div className="dash-stack">
-      <div className="dash-head">
-        <div>
-          <h2>Mentorship requests</h2>
-          <p>
-            {user.role === 'student'
-              ? 'Mentors usually reply within a couple of days.'
-              : 'Accept the ones you have space for — quality beats volume.'}
-          </p>
-        </div>
-      </div>
-
-      <section className="dash-panel">
-        <h3 className="dash-panel-title">{heading}</h3>
-        {list.length === 0 ? (
-          <div className="dash-empty">
-            <Inbox size={22} />
-            <p>No requests yet.</p>
-          </div>
-        ) : (
-          <ul className="dash-req-list">
-            {list.map((request) => (
-              <li key={request.id} className="dash-req">
-                <Avatar
-                  name={
-                    user.role === 'student'
-                      ? request.expert.name
-                      : request.student.name
-                  }
-                  size="sm"
-                />
-                <div className="dash-req-body">
-                  <div className="dash-req-top">
-                    <strong>
-                      {user.role === 'student'
-                        ? request.expert.name
-                        : request.student.name}
-                    </strong>
-                    <span className={statusChip[request.status]}>
-                      {request.status}
-                    </span>
-                  </div>
-                  <p>{request.message}</p>
-                  <span className="dash-req-meta">
-                    {timeAgo(request.createdAt)}
-                  </span>
-                </div>
-                {user.role !== 'student' && request.status === 'pending' && (
-                  <div className="dash-req-actions">
-                    <button
-                      type="button"
-                      className="dash-btn dash-btn--sm"
-                      onClick={() => onRespond(request.id, 'accepted')}
-                    >
-                      <Check size={14} />
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      className="dash-btn dash-btn--ghost dash-btn--sm"
-                      onClick={() => onRespond(request.id, 'declined')}
-                    >
-                      <X size={14} />
-                      Decline
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  )
-}
-
-function VerificationView({ pending, onApprove }) {
-  return (
-    <div className="dash-stack">
-      <div className="dash-head">
-        <div>
-          <h2>Verification queue</h2>
-          <p>Confirm credentials to keep the network university-exclusive.</p>
-        </div>
-      </div>
-
-      <section className="dash-panel">
-        {pending.length === 0 ? (
-          <div className="dash-empty">
-            <BadgeCheck size={22} />
-            <p>Nothing waiting. Every account is verified.</p>
-          </div>
-        ) : (
-          <ul className="dash-req-list">
-            {pending.map((person) => (
-              <li key={person.id} className="dash-req">
-                <Avatar name={person.name} size="sm" />
-                <div className="dash-req-body">
-                  <div className="dash-req-top">
-                    <strong>{person.name}</strong>
-                    <span className="dash-chip">{person.role}</span>
-                  </div>
-                  <p>{person.headline || 'Mentor application'}</p>
-                  <span className="dash-req-meta">
-                    {person.email} · {person.campus}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="dash-btn dash-btn--sm"
-                  onClick={() => onApprove(person.id)}
-                >
-                  <ShieldCheck size={14} />
-                  Verify
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  )
-}
-
-function Overview({
-  user,
-  stats,
-  experts,
-  posts,
-  requests,
-  onTab,
-  onRequest,
-  onLike,
-}) {
-  const hour = new Date().getHours()
-  const greeting =
-    hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  const firstName = user.name.split(' ')[0]
-
-  const recommended = [...experts]
-    .sort(
-      (a, b) =>
-        Number(b.campus === user.campus) - Number(a.campus === user.campus),
-    )
-    .slice(0, 3)
-
-  const pendingIncoming = requests.incoming.filter(
-    (request) => request.status === 'pending',
-  )
-
-  return (
-    <div className="dash-stack">
-      <section className="dash-hero">
-        <div>
-          <p className="dash-eyebrow">
-            <Sparkles size={14} />
-            {user.campus}
-          </p>
-          <h1>
-            {greeting}, {firstName}.
-          </h1>
-          <p className="dash-hero-sub">
-            {user.role === 'expert'
-              ? 'Your mentees are waiting — keep an eye on new requests.'
-              : 'Find a mentor, join the campus feed, and make this term count.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="dash-btn"
-          onClick={() => onTab('mentors')}
-        >
-          Find a mentor
-          <ArrowRight size={16} />
-        </button>
-      </section>
-
-      <div className="dash-stats">
-        <Stat icon={Users} label="Verified mentors" value={stats?.experts ?? '—'} />
-        <Stat icon={GraduationCap} label="Students" value={stats?.students ?? '—'} />
-        <Stat icon={Inbox} label="Mentorships" value={stats?.mentorships ?? '—'} />
-        <Stat icon={MapPin} label="Campuses" value={stats?.campuses ?? '—'} />
-      </div>
-
-      {user.role !== 'student' && pendingIncoming.length > 0 && (
-        <section className="dash-panel dash-panel--gold">
-          <div className="dash-panel-head">
-            <h3 className="dash-panel-title">
-              <Clock size={16} /> {pendingIncoming.length} request
-              {pendingIncoming.length > 1 ? 's' : ''} waiting
-            </h3>
-            <button
-              type="button"
-              className="dash-link"
-              onClick={() => onTab('requests')}
-            >
-              Review
-            </button>
-          </div>
-          <p className="dash-panel-sub">
-            {pendingIncoming[0].student.name} — “{pendingIncoming[0].message}”
-          </p>
-        </section>
-      )}
-
-      <div className="dash-split">
-        <section>
-          <div className="dash-panel-head">
-            <h3 className="dash-panel-title">Recommended mentors</h3>
-            <button
-              type="button"
-              className="dash-link"
-              onClick={() => onTab('mentors')}
-            >
-              See all
-            </button>
-          </div>
-          <div className="dash-mentor-grid dash-mentor-grid--tight">
-            {recommended.map((expert, index) => (
-              <MentorCard
-                key={expert.id}
-                expert={expert}
-                user={user}
-                onRequest={onRequest}
-                index={index}
-              />
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <div className="dash-panel-head">
-            <h3 className="dash-panel-title">Campus feed</h3>
-            <button
-              type="button"
-              className="dash-link"
-              onClick={() => onTab('feed')}
-            >
-              Open feed
-            </button>
-          </div>
-          <div className="dash-posts">
-            {posts.slice(0, 2).map((post) => (
-              <PostCard key={post.id} post={post} onLike={onLike} />
-            ))}
-          </div>
-        </section>
-      </div>
-    </div>
-  )
-}
-
-function RequestModal({ expert, onClose, onSend }) {
-  const [message, setMessage] = useState('')
+function CommentThread({ post, user, onComment }) {
+  const [comments, setComments] = useState(null)
+  const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const inputRef = useRef(null)
 
   useEffect(() => {
-    function onKey(event) {
-      if (event.key === 'Escape') onClose()
+    let alive = true
+    api
+      .comments(post.id)
+      .then(({ comments: rows }) => {
+        if (alive) setComments(rows)
+      })
+      .catch((err) => {
+        if (alive) setError(err.message)
+      })
+    return () => {
+      alive = false
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [post.id])
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  const rows = comments ?? []
 
   async function submit(event) {
     event.preventDefault()
-    if (busy) return
+    if (busy || draft.trim().length < 2) return
     setBusy(true)
     setError('')
     try {
-      await onSend(expert, message)
+      const next = await onComment(post.id, draft.trim())
+      setComments(next)
+      setDraft('')
     } catch (err) {
       setError(err.message)
+    } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="dash-modal-backdrop" onClick={onClose} role="presentation">
-      <form
-        className="dash-modal"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={submit}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="request-title"
-      >
-        <div className="dash-modal-head">
+    <section className="dash-thread" aria-label="Replies">
+      {comments === null && !error && (
+        <p className="dash-thread-status">Loading replies…</p>
+      )}
+
+      {rows.map((comment) => (
+        <article className="dash-comment" key={comment.id}>
+          <Avatar name={comment.author.name} size="xs" />
+          <div className="dash-comment-body">
+            <div className="dash-comment-meta">
+              <strong>{comment.author.name}</strong>
+              <span>{timeAgo(comment.createdAt)}</span>
+            </div>
+            <p>{comment.body}</p>
+          </div>
+        </article>
+      ))}
+
+      {comments !== null && rows.length === 0 && (
+        <p className="dash-thread-status">
+          No replies yet — start the conversation.
+        </p>
+      )}
+
+      <form className="dash-reply" onSubmit={submit}>
+        <Avatar name={user.name} size="xs" />
+        <input
+          ref={inputRef}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={`Reply as ${user.name.split(' ')[0]}…`}
+          maxLength={400}
+          aria-label="Write a reply"
+        />
+        <button
+          type="submit"
+          className="dash-btn dash-btn--sm"
+          disabled={busy || draft.trim().length < 2}
+        >
+          <Send size={13} />
+          {busy ? 'Sending…' : 'Reply'}
+        </button>
+      </form>
+      {error && <p className="dash-inline-error">{error}</p>}
+    </section>
+  )
+}
+
+function PostCard({ post, user, onLike, onComment }) {
+  const [threadOpen, setThreadOpen] = useState(false)
+  const { title, body } = postParts(post.body)
+  const replies = post.commentCount || 0
+
+  return (
+    <article className={`dash-post dash-fade${threadOpen ? ' is-open' : ''}`}>
+      <header className="dash-post-head">
+        <Avatar name={post.author.name} size="sm" />
+        <div className="dash-post-id">
+          <strong>{post.author.name}</strong>
+          <span>
+            University of Dhaka · {timeAgo(post.createdAt)}
+          </span>
+        </div>
+        {post.tag && <span className="dash-tag dash-tag--topic">{post.tag}</span>}
+      </header>
+
+      <div className="dash-post-copy">
+        {title && <h3 className="dash-post-title">{title}</h3>}
+        <p className="dash-post-body">{body}</p>
+      </div>
+
+      <footer className="dash-post-foot">
+        <button
+          type="button"
+          className={`dash-vote${post.liked ? ' is-liked' : ''}`}
+          onClick={() => onLike(post.id)}
+          aria-pressed={post.liked}
+          aria-label={post.liked ? 'Remove upvote' : 'Upvote'}
+        >
+          <ArrowUp size={14} strokeWidth={2.6} />
+          <span>{post.likes}</span>
+        </button>
+        <button
+          type="button"
+          className={`dash-post-action${threadOpen ? ' is-open' : ''}`}
+          onClick={() => setThreadOpen((open) => !open)}
+          aria-expanded={threadOpen}
+        >
+          <MessageCircle size={15} />
+          {replies} {replies === 1 ? 'reply' : 'replies'}
+        </button>
+        <button
+          type="button"
+          className="dash-post-action"
+          onClick={() => setThreadOpen(true)}
+        >
+          <MessageSquareReply size={15} />
+          Reply
+        </button>
+      </footer>
+
+      {threadOpen && (
+        <CommentThread post={post} user={user} onComment={onComment} />
+      )}
+    </article>
+  )
+}
+
+function HomeFeed({
+  user,
+  stats,
+  posts,
+  term,
+  category,
+  groupTag,
+  onCreate,
+  onOpenGroup,
+  onSelectTag,
+  onLike,
+  onComment,
+}) {
+  const [sort, setSort] = useState('hot')
+
+  const hour = new Date().getHours()
+  const greeting =
+    hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  const firstName = user.name.split(' ')[0]
+
+  const counts = new Map()
+  for (const post of posts) {
+    const tag = post.tag || 'General'
+    counts.set(tag, (counts.get(tag) || 0) + 1)
+  }
+  const trending = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+
+  const activeCategory = CATEGORIES.find((item) => item.id === category)
+  const activeGroup = GROUPS.find((group) => group.tag === groupTag)
+  const allowedTags = activeGroup
+    ? [activeGroup.tag]
+    : activeCategory?.tags ?? null
+
+  const needle = term.trim().toLowerCase()
+  const visiblePosts = posts
+    .filter(
+      (post) => !allowedTags || allowedTags.includes(post.tag || 'General'),
+    )
+    .filter(
+      (post) =>
+        !needle ||
+        [post.body, post.author.name, post.tag]
+          .filter(Boolean)
+          .some((field) => field.toLowerCase().includes(needle)),
+    )
+    .sort(
+      sort === 'hot'
+        ? (a, b) => hotScore(b) - hotScore(a)
+        : (a, b) => dateValue(b.createdAt) - dateValue(a.createdAt),
+    )
+
+  const feedTitle = activeGroup
+    ? activeGroup.name
+    : category === 'all'
+      ? 'Campus feed'
+      : activeCategory.label
+
+  return (
+    <div className="dash-home">
+      <div className="dash-feed">
+        <section className="dash-hero dash-hero--compact">
           <div>
-            <h2 id="request-title">Request mentorship</h2>
-            <p>{expert.name} · {expert.campus}</p>
+            <p className="dash-eyebrow">
+              <Sparkles size={13} />
+              University of Dhaka
+            </p>
+            <h1>
+              {greeting}, {firstName}.
+            </h1>
+            <p className="dash-hero-sub">
+              Catch up on campus life, events, internships, and jobs — all from
+              your university.
+            </p>
           </div>
           <button
             type="button"
-            className="dash-modal-close"
-            onClick={onClose}
-            aria-label="Close"
+            className="dash-btn dash-btn--sm"
+            onClick={onOpenGroup}
           >
-            <X size={18} />
+            Explore groups
+            <ArrowRight size={14} />
           </button>
+        </section>
+
+        <Composer user={user} onCreate={onCreate} />
+
+        <div className="dash-feed-label">
+          <span>
+            {feedTitle}
+            <strong>{visiblePosts.length}</strong>
+          </span>
+          <div className="dash-sort" role="group" aria-label="Sort posts">
+            <button
+              type="button"
+              className={sort === 'hot' ? 'is-active' : ''}
+              onClick={() => setSort('hot')}
+              aria-pressed={sort === 'hot'}
+            >
+              <Flame size={13} />
+              Hot
+            </button>
+            <button
+              type="button"
+              className={sort === 'new' ? 'is-active' : ''}
+              onClick={() => setSort('new')}
+              aria-pressed={sort === 'new'}
+            >
+              <Clock size={13} />
+              New
+            </button>
+          </div>
         </div>
 
-        <label className="dash-modal-label" htmlFor="request-message">
-          What do you need help with?
-        </label>
-        <textarea
-          id="request-message"
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          placeholder="Two or three sentences about your goal and where you are stuck."
-          rows={5}
-          minLength={10}
-          maxLength={500}
-          required
-          autoFocus
-        />
-        {error && <p className="dash-inline-error">{error}</p>}
+        {visiblePosts.length === 0 ? (
+          <div className="dash-empty dash-empty--boxed">
+            <MessageSquare size={22} />
+            <p>
+              {needle
+                ? `Nothing matches “${term.trim()}”.`
+                : `No posts here yet — be the first to share something in ${feedTitle}.`}
+            </p>
+          </div>
+        ) : (
+          <div className="dash-posts">
+            {visiblePosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                user={user}
+                onLike={onLike}
+                onComment={onComment}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
-        <div className="dash-modal-foot">
-          <button
-            type="button"
-            className="dash-btn dash-btn--ghost"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button type="submit" className="dash-btn" disabled={busy}>
-            <Send size={15} />
-            {busy ? 'Sending…' : 'Send request'}
-          </button>
+      <aside className="dash-rail" aria-label="Campus highlights">
+        <section className="dash-rail-card">
+          <div className="dash-rail-head">
+            <TrendingUp size={15} />
+            <h3>Trending topics</h3>
+          </div>
+          {trending.length === 0 ? (
+            <p className="dash-rail-note">Topics appear as the feed fills up.</p>
+          ) : (
+            <ol className="dash-trend-list">
+              {trending.map(([tag, total], index) => (
+                <li key={tag}>
+                  <button
+                    type="button"
+                    className={groupTag === tag ? 'is-active' : ''}
+                    onClick={() => onSelectTag(tag)}
+                  >
+                    <span className="dash-trend-rank">{index + 1}</span>
+                    <span className="dash-trend-body">
+                      <strong>{tag}</strong>
+                      <span>
+                        {total} post{total === 1 ? '' : 's'}
+                      </span>
+                    </span>
+                    <ArrowRight size={13} />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="dash-rail-card">
+          <div className="dash-rail-head">
+            <Users size={15} />
+            <h3>Campus groups</h3>
+            <button
+              type="button"
+              className="dash-link"
+              onClick={onOpenGroup}
+            >
+              See all
+            </button>
+          </div>
+          <div className="dash-rail-groups">
+            {GROUPS.slice(0, 4).map((group) => (
+              <button
+                type="button"
+                className="dash-rail-group"
+                key={group.tag}
+                onClick={() => onSelectTag(group.tag)}
+              >
+                <group.icon size={15} />
+                <span>{group.name}</span>
+                <ArrowRight size={13} />
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="dash-rail-card">
+          <div className="dash-rail-head">
+            <Radio size={15} />
+            <h3>Campus pulse</h3>
+          </div>
+          <dl className="dash-pulse">
+            <div>
+              <dt>Posts</dt>
+              <dd>{stats?.posts ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>Students</dt>
+              <dd>{stats?.students ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>Groups</dt>
+              <dd>{GROUPS.length}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <p className="dash-rail-foot">
+          <ShieldCheck size={13} />
+          Only University of Dhaka students and alumni can post here.
+        </p>
+      </aside>
+    </div>
+  )
+}
+
+function GroupsView({ posts, term, onOpenGroup }) {
+  const needle = term.trim().toLowerCase()
+  const groups = GROUPS.filter((group) =>
+    [group.name, group.note, group.tag]
+      .join(' ')
+      .toLowerCase()
+      .includes(needle),
+  )
+
+  return (
+    <div className="dash-stack">
+      <div className="dash-head">
+        <div>
+          <h2>Campus groups</h2>
+          <p>
+            Communities for University of Dhaka students and alumni. Open one
+            to see its posts.
+          </p>
         </div>
-      </form>
+      </div>
+
+      {groups.length === 0 ? (
+        <div className="dash-empty dash-empty--boxed">
+          <Users size={22} />
+          <p>No groups match “{term.trim()}”.</p>
+        </div>
+      ) : (
+        <div className="dash-group-grid">
+          {groups.map((group) => {
+            const Icon = group.icon
+            const total = posts.filter(
+              (post) => (post.tag || 'General') === group.tag,
+            ).length
+            return (
+              <article className="dash-group-card dash-fade" key={group.tag}>
+                <span className="dash-group-icon">
+                  <Icon size={18} />
+                </span>
+                <h3>{group.name}</h3>
+                <p>{group.note}</p>
+                <div className="dash-group-foot">
+                  <span>{total} posts</span>
+                  <button
+                    type="button"
+                    className="dash-link"
+                    onClick={() => onOpenGroup(group.tag)}
+                  >
+                    View posts
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
 
 export default function DashboardPage({ user, onSignOut }) {
-  const [tab, setTab] = useState('overview')
+  const [tab, setTab] = useState('home')
   const [stats, setStats] = useState(null)
-  const [experts, setExperts] = useState([])
   const [posts, setPosts] = useState([])
-  const [requests, setRequests] = useState({ incoming: [], outgoing: [] })
-  const [pending, setPending] = useState([])
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('all')
+  const [groupTag, setGroupTag] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [requestTarget, setRequestTarget] = useState(null)
 
   useEffect(() => {
     let alive = true
-    Promise.all([api.stats(), api.experts(), api.posts(), api.requests()])
-      .then(([statsData, expertsData, postsData, requestsData]) => {
+    Promise.all([api.stats(), api.posts()])
+      .then(([statsData, postsData]) => {
         if (!alive) return
         setStats(statsData)
-        setExperts(expertsData.experts)
         setPosts(postsData.posts)
-        setRequests(requestsData)
         setLoading(false)
       })
       .catch((err) => {
@@ -613,63 +703,22 @@ export default function DashboardPage({ user, onSignOut }) {
     }
   }, [])
 
-  useEffect(() => {
-    if (user.role !== 'admin') return undefined
-    let alive = true
-    api
-      .pendingUsers()
-      .then(({ users }) => {
-        if (alive) setPending(users)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [user.role])
-
-  const term = query.trim().toLowerCase()
-
-  const visibleExperts = term
-    ? experts.filter((expert) =>
-        [expert.name, expert.campus, expert.headline, expert.expertise]
-          .filter(Boolean)
-          .some((field) => field.toLowerCase().includes(term)),
-      )
-    : experts
-
-  const visiblePosts = term
-    ? posts.filter((post) =>
-        [post.body, post.author.name, post.author.campus, post.tag]
-          .filter(Boolean)
-          .some((field) => field.toLowerCase().includes(term)),
-      )
-    : posts
-
-  const pendingIncoming = requests.incoming.filter(
-    (request) => request.status === 'pending',
-  ).length
-
   const navItems = [
-    { id: 'overview', label: 'Overview', icon: LayoutGrid },
-    { id: 'mentors', label: 'Mentors', icon: Users },
-    { id: 'feed', label: 'Campus feed', icon: MessageSquare },
-    { id: 'requests', label: 'Requests', icon: Inbox, badge: pendingIncoming },
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'groups', label: 'Groups', icon: Users },
   ]
-  if (user.role === 'admin') {
-    navItems.push({
-      id: 'verification',
-      label: 'Verification',
-      icon: ShieldCheck,
-      badge: pending.length,
-    })
+
+  function openCategory(next) {
+    setCategory(next)
+    setGroupTag(null)
+    setTab('home')
   }
 
-  const searchPlaceholder =
-    tab === 'mentors'
-      ? 'Search mentors, skills, campuses'
-      : tab === 'feed'
-        ? 'Search posts'
-        : 'Search the campus network'
+  function openGroup(tag) {
+    setGroupTag(tag)
+    setCategory('all')
+    setTab('home')
+  }
 
   async function handleCreatePost(body, tag) {
     const data = await api.createPost(body, tag)
@@ -685,60 +734,20 @@ export default function DashboardPage({ user, onSignOut }) {
     }
   }
 
-  async function handleSendRequest(expert, message) {
-    const { request } = await api.createRequest(expert.id, message)
-    setRequests((prev) => ({
-      ...prev,
-      outgoing: [request, ...prev.outgoing],
-    }))
-    setExperts((prev) =>
-      prev.map((item) =>
-        item.id === expert.id
-          ? { ...item, openRequest: { id: request.id, status: 'pending' } }
-          : item,
+  async function handleComment(id, body) {
+    const data = await api.createComment(id, body)
+    setPosts((prev) =>
+      prev.map((post) =>
+        post.id === id ? { ...post, commentCount: data.comments.length } : post,
       ),
     )
-    setRequestTarget(null)
-    setNotice(`Request sent to ${expert.name}.`)
+    return data.comments
   }
 
-  async function handleRespond(id, status) {
-    try {
-      const { request } = await api.respondToRequest(id, status)
-      setRequests((prev) => ({
-        ...prev,
-        incoming: prev.incoming.map((item) =>
-          item.id === id ? request : item,
-        ),
-      }))
-      setNotice(
-        status === 'accepted'
-          ? `Accepted — ${request.student.name} can now reach you.`
-          : 'Request declined.',
-      )
-    } catch (err) {
-      setNotice(err.message)
-    }
-  }
-
-  async function handleApprove(id) {
-    try {
-      await api.approveUser(id)
-      setPending((prev) => prev.filter((person) => person.id !== id))
-      setStats((prev) =>
-        prev
-          ? {
-              ...prev,
-              pending: Math.max(0, prev.pending - 1),
-              experts: prev.experts + 1,
-            }
-          : prev,
-      )
-      setNotice('Account verified and added to the network.')
-    } catch (err) {
-      setNotice(err.message)
-    }
-  }
+  const searchPlaceholder =
+    tab === 'groups'
+      ? 'Search campus groups'
+      : 'Search posts, groups, events, jobs…'
 
   return (
     <div className="dash">
@@ -751,6 +760,7 @@ export default function DashboardPage({ user, onSignOut }) {
             Uni<span>Expert</span>
           </span>
         </div>
+        <span className="dash-brand-campus">University of Dhaka</span>
 
         <nav className="dash-nav" aria-label="Dashboard">
           {navItems.map((item) => (
@@ -763,9 +773,6 @@ export default function DashboardPage({ user, onSignOut }) {
             >
               <item.icon size={18} />
               <span>{item.label}</span>
-              {item.badge > 0 && (
-                <span className="dash-nav-badge">{item.badge}</span>
-              )}
             </button>
           ))}
         </nav>
@@ -775,7 +782,7 @@ export default function DashboardPage({ user, onSignOut }) {
             <Avatar name={user.name} size="sm" />
             <div className="dash-me-text">
               <strong>{user.name}</strong>
-              <span>{user.campus}</span>
+              <span>University of Dhaka</span>
             </div>
           </div>
           <button
@@ -792,14 +799,32 @@ export default function DashboardPage({ user, onSignOut }) {
 
       <main className="dash-main">
         <header className="dash-top">
+          <nav className="dash-categories" aria-label="Feed sections">
+            {CATEGORIES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={
+                  category === item.id && !groupTag ? 'is-active' : undefined
+                }
+                onClick={() => openCategory(item.id)}
+                aria-pressed={category === item.id && !groupTag}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
           <label className="dash-search">
-            <Search size={16} />
+            <Search size={17} />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={searchPlaceholder}
+              aria-label="Search"
             />
           </label>
+
           <span
             className={`dash-verify${
               user.status === 'verified' ? ' is-ok' : ' is-pending'
@@ -810,108 +835,33 @@ export default function DashboardPage({ user, onSignOut }) {
             ) : (
               <Clock size={15} />
             )}
-            {user.status === 'verified'
-              ? 'Verified campus account'
-              : 'Verification pending'}
+            {user.status === 'verified' ? 'Verified DU account' : 'Pending'}
           </span>
         </header>
 
         {error && <div className="dash-alert">{error}</div>}
-        {user.role === 'expert' && user.status === 'pending' && (
-          <div className="dash-alert dash-alert--gold">
-            Your mentor profile is in review — the campus team confirms
-            credentials before it appears in mentor search.
-          </div>
-        )}
 
         {loading ? (
           <div className="dash-loading">
             <span className="dash-spinner" />
             Loading your campus…
           </div>
+        ) : tab === 'home' ? (
+          <HomeFeed
+            user={user}
+            stats={stats}
+            posts={posts}
+            term={query}
+            category={category}
+            groupTag={groupTag}
+            onCreate={handleCreatePost}
+            onOpenGroup={() => setTab('groups')}
+            onSelectTag={openGroup}
+            onLike={handleLike}
+            onComment={handleComment}
+          />
         ) : (
-          <>
-            {tab === 'overview' && (
-              <Overview
-                user={user}
-                stats={stats}
-                experts={experts}
-                posts={posts}
-                requests={requests}
-                onTab={setTab}
-                onRequest={setRequestTarget}
-                onLike={handleLike}
-              />
-            )}
-
-            {tab === 'mentors' && (
-              <div className="dash-stack">
-                <div className="dash-head">
-                  <div>
-                    <h2>Mentors on campus</h2>
-                    <p>
-                      {visibleExperts.length} verified mentor
-                      {visibleExperts.length === 1 ? '' : 's'} ready to help.
-                    </p>
-                  </div>
-                </div>
-                {visibleExperts.length === 0 ? (
-                  <div className="dash-empty dash-empty--boxed">
-                    <Users size={22} />
-                    <p>No mentors match “{query}”.</p>
-                  </div>
-                ) : (
-                  <div className="dash-mentor-grid">
-                    {visibleExperts.map((expert, index) => (
-                      <MentorCard
-                        key={expert.id}
-                        expert={expert}
-                        user={user}
-                        onRequest={setRequestTarget}
-                        index={index}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === 'feed' && (
-              <div className="dash-stack">
-                <div className="dash-head">
-                  <div>
-                    <h2>Campus feed</h2>
-                    <p>Questions, opportunities, and study groups.</p>
-                  </div>
-                </div>
-                <Composer user={user} onCreate={handleCreatePost} />
-                {visiblePosts.length === 0 ? (
-                  <div className="dash-empty dash-empty--boxed">
-                    <MessageSquare size={22} />
-                    <p>Nothing here yet — be the first to post.</p>
-                  </div>
-                ) : (
-                  <div className="dash-posts">
-                    {visiblePosts.map((post) => (
-                      <PostCard key={post.id} post={post} onLike={handleLike} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === 'requests' && (
-              <RequestsView
-                requests={requests}
-                user={user}
-                onRespond={handleRespond}
-              />
-            )}
-
-            {tab === 'verification' && user.role === 'admin' && (
-              <VerificationView pending={pending} onApprove={handleApprove} />
-            )}
-          </>
+          <GroupsView posts={posts} term={query} onOpenGroup={openGroup} />
         )}
       </main>
 
@@ -926,14 +876,6 @@ export default function DashboardPage({ user, onSignOut }) {
             <X size={14} />
           </button>
         </div>
-      )}
-
-      {requestTarget && (
-        <RequestModal
-          expert={requestTarget}
-          onClose={() => setRequestTarget(null)}
-          onSend={handleSendRequest}
-        />
       )}
     </div>
   )

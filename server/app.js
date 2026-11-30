@@ -120,6 +120,8 @@ function listPosts(viewerId) {
       `SELECT posts.*, users.name AS author_name, users.role AS author_role,
               users.campus AS author_campus,
               (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likes,
+              (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id)
+                AS comment_count,
               EXISTS(
                 SELECT 1 FROM post_likes
                 WHERE post_id = posts.id AND user_id = ?
@@ -137,6 +139,31 @@ function listPosts(viewerId) {
       createdAt: row.created_at,
       likes: row.likes,
       liked: Boolean(row.liked),
+      commentCount: row.comment_count,
+      author: {
+        id: row.author_id,
+        name: row.author_name,
+        role: row.author_role,
+        campus: row.author_campus,
+      },
+    }))
+}
+
+function listComments(postId) {
+  return db
+    .prepare(
+      `SELECT post_comments.*, users.name AS author_name,
+              users.role AS author_role, users.campus AS author_campus
+       FROM post_comments
+       JOIN users ON users.id = post_comments.author_id
+       WHERE post_comments.post_id = ?
+       ORDER BY post_comments.id ASC`,
+    )
+    .all(postId)
+    .map((row) => ({
+      id: row.id,
+      body: row.body,
+      createdAt: row.created_at,
       author: {
         id: row.author_id,
         name: row.author_name,
@@ -266,7 +293,7 @@ export function createApp() {
       return fail(
         res,
         400,
-        'UniExpert is university-only — use your .edu or .ac.uk address.',
+        'UniExpert is only for the University of Dhaka — use your du.ac.bd email.',
       )
     }
 
@@ -449,6 +476,36 @@ export function createApp() {
     }
 
     res.json({ posts: listPosts(req.user.id) })
+  })
+
+  app.get('/api/posts/:id/comments', (req, res) => {
+    const postId = parseId(req.params.id)
+    if (!postId) return fail(res, 400, 'That post id is invalid.')
+
+    const post = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId)
+    if (!post) return fail(res, 404, 'That post no longer exists.')
+
+    res.json({ comments: listComments(postId) })
+  })
+
+  app.post('/api/posts/:id/comments', writeLimiter, requireAuth, (req, res) => {
+    const postId = parseId(req.params.id)
+    if (!postId) return fail(res, 400, 'That post id is invalid.')
+
+    const body = asString(req.body?.body).trim()
+    if (body.length < 2) return fail(res, 400, 'Write a reply first.')
+    if (body.length > 400) {
+      return fail(res, 400, 'Keep replies under 400 characters.')
+    }
+
+    const post = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId)
+    if (!post) return fail(res, 404, 'That post no longer exists.')
+
+    db.prepare(
+      'INSERT INTO post_comments (post_id, author_id, body) VALUES (?, ?, ?)',
+    ).run(postId, req.user.id, body)
+
+    res.status(201).json({ comments: listComments(postId) })
   })
 
   app.delete('/api/posts/:id', requireAuth, (req, res) => {

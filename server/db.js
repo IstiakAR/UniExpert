@@ -55,6 +55,14 @@ db.exec(`
     PRIMARY KEY (post_id, user_id)
   );
 
+  CREATE TABLE IF NOT EXISTS post_comments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body       TEXT    NOT NULL,
+    created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE TABLE IF NOT EXISTS requests (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -69,6 +77,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
   CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
   CREATE INDEX IF NOT EXISTS idx_post_likes_user ON post_likes(user_id);
+  CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id);
   CREATE INDEX IF NOT EXISTS idx_requests_student ON requests(student_id, status);
   CREATE INDEX IF NOT EXISTS idx_requests_expert ON requests(expert_id, status);
 `)
@@ -94,31 +103,13 @@ export function closeDatabase() {
   db.close()
 }
 
-const KNOWN_CAMPUSES = {
-  'du.ac.bd': 'University of Dhaka',
-  'stanford.edu': 'Stanford',
-  'mit.edu': 'MIT',
-  'berkeley.edu': 'UC Berkeley',
-  'harvard.edu': 'Harvard',
-  'ox.ac.uk': 'Oxford',
-  'cam.ac.uk': 'Cambridge',
-  'columbia.edu': 'Columbia',
-  'nyu.edu': 'NYU',
-  'ucla.edu': 'UCLA',
-}
-
-// The university-exclusive gate: only academic domains get an account.
+// UniExpert is only for the University of Dhaka community: no other campus
+// domain can register, so the network stays local by construction.
 export function campusFromEmail(email) {
   if (typeof email !== 'string' || email.length > 254) return null
 
   const domain = email.split('@')[1]?.toLowerCase().trim()
-  if (!domain || domain.length > 253) return null
-
-  if (KNOWN_CAMPUSES[domain]) return `${KNOWN_CAMPUSES[domain]} Campus`
-  if (/\.edu$|\.ac\.uk$|\.edu\.in$|\.ac\.nz$|\.ac\.bd$|\.edu\.bd$/.test(domain)) {
-    return `${domain.split('.')[0].toUpperCase()} Campus`
-  }
-  return null
+  return domain === 'du.ac.bd' ? 'University of Dhaka' : null
 }
 
 export function seed() {
@@ -149,17 +140,17 @@ export function seed() {
     )
 
     const people = [
-      ['Dr. Elena Park', 'elena@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'ML researcher · Human-centered AI', 'Machine Learning, Python, Research', 'verified'],
-      ['Marcus Reid', 'marcus@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'Product designer at Figma', 'Design, Figma, Product', 'verified'],
-      ['Priya Nair', 'priya@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'Backend engineer at Stripe', 'Node.js, Systems, Interviews', 'verified'],
-      ['Tom Whitfield', 'tom@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'PhD candidate, Economics', 'Economics, Data Analysis', 'verified'],
-      ['Sara Ortiz', 'sara@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'MD candidate, Harvard Medical', 'Medicine, Research, Admissions', 'verified'],
-      ['Jonas Berg', 'jonas@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'Founder, seed-stage SaaS', 'Entrepreneurship, Fundraising', 'verified'],
-      ['Alex Rivera', 'alex@du.ac.bd', demo, 'student', 'University of Dhaka Campus', 'CS junior · looking for ML mentors', null, 'verified'],
-      ['Maya Chen', 'maya@du.ac.bd', demo, 'student', 'University of Dhaka Campus', 'Design + HCI, class of 2027', null, 'verified'],
-      ['Dan Osei', 'dan@du.ac.bd', demo, 'student', 'University of Dhaka Campus', 'EECS senior, backend curious', null, 'verified'],
-      ['Campus Admin', 'admin@uniexpert.dev', admin, 'admin', 'UniExpert HQ', 'Platform verification team', null, 'verified'],
-      ['Ife Adeyemi', 'ife@du.ac.bd', demo, 'expert', 'University of Dhaka Campus', 'Data scientist at Spotify', 'Data Science, SQL, Careers', 'pending'],
+      ['Dr. Naila Rahman', 'naila@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Faculty, Department of Computer Science', 'Machine Learning, Research, Thesis', 'verified'],
+      ['Marcus Reid', 'marcus@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Design lead, campus tech club', 'Design, Figma, Product', 'verified'],
+      ['Priya Nair', 'priya@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Backend engineer, Dhaka', 'Node.js, Systems, Interviews', 'verified'],
+      ['Tom Whitfield', 'tom@du.ac.bd', demo, 'expert', 'University of Dhaka', 'PhD candidate, Economics', 'Economics, Data Analysis', 'verified'],
+      ['Sara Ortiz', 'sara@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Public health researcher, DU', 'Medicine, Research, Admissions', 'verified'],
+      ['Jonas Berg', 'jonas@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Founder, student startup', 'Entrepreneurship, Fundraising', 'verified'],
+      ['Alex Rivera', 'alex@du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE junior · study group organizer', null, 'verified'],
+      ['Maya Chen', 'maya@du.ac.bd', demo, 'student', 'University of Dhaka', 'Design + HCI, class of 2027', null, 'verified'],
+      ['Dan Osei', 'dan@du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE senior, backend curious', null, 'verified'],
+      ['Campus Admin', 'admin@du.ac.bd', admin, 'admin', 'University of Dhaka', 'Platform verification team', null, 'verified'],
+      ['Ife Adeyemi', 'ife@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Data scientist, Dhaka', 'Data Science, SQL, Careers', 'pending'],
     ]
 
     const ids = {}
@@ -170,8 +161,8 @@ export function seed() {
 
     const postIds = [
       insertPost.run(
-        ids['elena@du.ac.bd'],
-        'Office hours are open this Friday. Bring a paper you want to tear apart — first-years very welcome.',
+        ids['naila@du.ac.bd'],
+        'Office hours are open this Friday at the CSE department — bring a paper you want to tear apart. First-years very welcome.',
         'Research',
       ).lastInsertRowid,
       insertPost.run(
@@ -186,13 +177,28 @@ export function seed() {
       ).lastInsertRowid,
       insertPost.run(
         ids['alex@du.ac.bd'],
-        'Anyone else taking CS229 this fall and want to form a study group? Thinking Thursdays in Green Library.',
+        'Anyone else taking CSE 311 this semester and want to form a study group? Thinking Thursday afternoons at the central library.',
         'Study Group',
       ).lastInsertRowid,
       insertPost.run(
         ids['tom@du.ac.bd'],
-        'Reminder that the economics seminar series is streaming — the causal inference session is the one to catch.',
+        'Reminder that the economics seminar series is open to students — the causal inference session is the one to catch.',
         'Events',
+      ).lastInsertRowid,
+      insertPost.run(
+        ids['jonas@du.ac.bd'],
+        'Internship openings at a Dhaka product studio — reply if you want the application link.',
+        'Internships',
+      ).lastInsertRowid,
+      insertPost.run(
+        ids['priya@du.ac.bd'],
+        'Hiring: junior backend role at a DU alumni startup. Send your CV and a project you are proud of.',
+        'Jobs',
+      ).lastInsertRowid,
+      insertPost.run(
+        ids['maya@du.ac.bd'],
+        'Best quiet spots on campus before finals? The central library is getting packed by 10am.',
+        'General',
       ).lastInsertRowid,
     ].map(Number)
 
@@ -202,8 +208,8 @@ export function seed() {
 
     insertRequest.run(
       ids['maya@du.ac.bd'],
-      ids['elena@du.ac.bd'],
-      'Hi Dr. Park — I am working on a HCI thesis about model explanations and would love 20 minutes of your perspective.',
+      ids['naila@du.ac.bd'],
+      'Hi Dr. Rahman — I am working on an HCI thesis about model explanations and would love 20 minutes of your perspective.',
     )
 
     return true

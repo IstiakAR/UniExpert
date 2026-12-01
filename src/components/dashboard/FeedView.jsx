@@ -24,6 +24,7 @@ export default function FeedView({
   view,
   category,
   groupTag,
+  interests = [],
   sort,
   openThreadId,
   bookmarkedIds,
@@ -52,6 +53,8 @@ export default function FeedView({
   const subtitle =
     view === 'my-feed'
       ? 'Posts you have shared with the University of Dhaka community.'
+      : interests.length
+        ? `Recent posts about ${interests.join(', ')}.`
       : group
         ? `${group.note} Showing posts tagged ${group.tag}.`
         : category === 'all'
@@ -119,6 +122,8 @@ export default function FeedView({
           message={
             term.trim()
               ? `Nothing matches “${term.trim()}”. Try a different search.`
+              : interests.length
+                ? 'There are no recent posts for your interests yet. Add another subject in your profile to broaden your feed.'
               : view === 'my-feed'
                 ? 'Share your first post with the University of Dhaka community.'
                 : `Be the first to post in ${title}.`

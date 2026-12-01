@@ -31,6 +31,8 @@ async function request(path, { method = 'GET', body } = {}) {
 
 export const api = {
   me: () => request('/api/auth/me'),
+  updateProfile: (profile) =>
+    request('/api/profile', { method: 'PUT', body: profile }),
   login: (email, password, remember = true) =>
     request('/api/auth/login', {
       method: 'POST',

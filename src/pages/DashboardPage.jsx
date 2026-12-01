@@ -20,13 +20,14 @@ import {
 import './DashboardPage.css'
 
 export default function DashboardPage({ user, onSignOut }) {
+  const [profile, setProfile] = useState(user)
   const [view, setView] = useState('home')
   const [stats, setStats] = useState(null)
   const [posts, setPosts] = useState([])
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [groupTag, setGroupTag] = useState(null)
-  const [sort, setSort] = useState('hot')
+  const [sort, setSort] = useState('new')
   const [openThreadId, setOpenThreadId] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
   const [loading, setLoading] = useState(true)
@@ -114,6 +115,17 @@ export default function DashboardPage({ user, onSignOut }) {
     setNotice('Your post is live in the University of Dhaka feed.')
   }
 
+  async function handleSaveProfile(values) {
+    try {
+      const data = await api.updateProfile(values)
+      setProfile(data.user)
+      setNotice('Your profile has been updated.')
+    } catch (err) {
+      setNotice(err.message)
+      throw err
+    }
+  }
+
   async function handleLike(id) {
     try {
       const data = await api.likePost(id)
@@ -179,6 +191,16 @@ export default function DashboardPage({ user, onSignOut }) {
           .filter(Boolean)
           .some((field) => field.toLowerCase().includes(needle))),
   )
+
+  const interests = profile.interests || []
+  const interestFeedActive =
+    view === 'home' && category === 'all' && !groupTag && interests.length > 0
+  const interestFeedPosts = interestFeedActive
+    ? feedPosts.filter((post) => {
+        const searchable = `${post.tag || 'General'} ${post.body}`.toLowerCase()
+        return interests.some((interest) => searchable.includes(interest.toLowerCase()))
+      })
+    : feedPosts
 
   const recentPosts = sortPosts(posts, 'new').slice(0, 4)
   const searchPlaceholder =
@@ -268,15 +290,23 @@ export default function DashboardPage({ user, onSignOut }) {
               onBrowse={() => openView('home')}
             />
           ) : view === 'profile' ? (
-            <ProfileView {...postActions} posts={posts} term={query} />
+            <ProfileView
+              {...postActions}
+              user={profile}
+              posts={posts}
+              term={query}
+              onSaveProfile={handleSaveProfile}
+            />
           ) : (
             <FeedView
               {...postActions}
-              posts={feedPosts}
+              posts={interestFeedPosts}
+              user={profile}
               term={query}
               view={view}
               category={category}
               groupTag={groupTag}
+              interests={interestFeedActive ? interests : []}
               sort={sort}
               onSort={setSort}
               onCreate={handleCreatePost}

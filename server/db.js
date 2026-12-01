@@ -82,6 +82,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_requests_expert ON requests(expert_id, status);
 `)
 
+// Add profile fields to databases created by earlier app versions.
+const userColumns = new Set(
+  db.prepare('PRAGMA table_info(users)').all().map((column) => column.name),
+)
+for (const [name, type] of [
+  ['about', 'TEXT'],
+  ['department', 'TEXT'],
+  ['study_year', 'TEXT'],
+  ['location', 'TEXT'],
+  ['interests', "TEXT NOT NULL DEFAULT '[]'"],
+]) {
+  if (!userColumns.has(name)) {
+    db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`)
+  }
+}
+
 // Runs synchronous database work in a transaction and rolls back on failure.
 export function transaction(fn) {
   db.exec('BEGIN IMMEDIATE')

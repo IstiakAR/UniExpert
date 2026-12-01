@@ -32,6 +32,18 @@ const publicUser = (row) =>
         campus: row.campus,
         headline: row.headline,
         expertise: row.expertise,
+        about: row.about || '',
+        department: row.department || '',
+        studyYear: row.study_year || '',
+        location: row.location || '',
+        interests: (() => {
+          try {
+            const value = JSON.parse(row.interests || '[]')
+            return Array.isArray(value) ? value : []
+          } catch {
+            return []
+          }
+        })(),
         status: row.status,
         joinedAt: row.created_at,
       }
@@ -366,6 +378,47 @@ export function createApp() {
   app.get('/api/auth/me', (req, res) => {
     if (!req.user) return fail(res, 401, 'Not signed in.')
     res.json({ user: publicUser(req.user) })
+  })
+
+  app.put('/api/profile', requireAuth, (req, res) => {
+    const about = asString(req.body?.about).trim()
+    const department = asString(req.body?.department).trim()
+    const studyYear = asString(req.body?.studyYear).trim()
+    const location = asString(req.body?.location).trim()
+    const interests = Array.isArray(req.body?.interests)
+      ? [
+          ...new Set(
+            req.body.interests
+              .map((value) => asString(value).trim())
+              .filter(Boolean),
+          ),
+        ].slice(0, 12)
+      : []
+
+    if (about.length > 500) {
+      return fail(res, 400, 'Keep your about section under 500 characters.')
+    }
+    if (department.length > 100 || studyYear.length > 40 || location.length > 100) {
+      return fail(res, 400, 'One of your profile details is too long.')
+    }
+    if (interests.some((interest) => interest.length > 40)) {
+      return fail(res, 400, 'Keep each interest under 40 characters.')
+    }
+
+    db.prepare(`
+      UPDATE users
+      SET about = ?, department = ?, study_year = ?, location = ?, interests = ?
+      WHERE id = ?
+    `).run(
+      about,
+      department,
+      studyYear,
+      location,
+      JSON.stringify(interests),
+      req.user.id,
+    )
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)
+    res.json({ user: publicUser(updated) })
   })
 
   // ---------- Stats ----------

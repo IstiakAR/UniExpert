@@ -318,7 +318,18 @@
 }
 
 .avatar-stack {
+  position: relative;
   display: flex;
+  /* Five marks below; the fan keeps the last one in place. */
+  --last: 4;
+}
+
+/* Invisible, fixed hover area: the avatars can fan out without the pointer
+   falling off them, and nothing around the stack reflows. */
+.avatar-stack::after {
+  content: '';
+  position: absolute;
+  inset: -0.35rem;
 }
 
 .avatar {
@@ -332,21 +343,21 @@
   font-weight: 800;
   letter-spacing: 0.02em;
   color: rgba(255, 255, 255, 0.92);
-  transition: margin-left 0.35s var(--ease-out), transform 0.35s var(--ease-out);
+  /* Transform-only: a margin animation reflows the row every frame, which
+     makes the stack jitter and the page stutter. */
+  transition: transform 0.35s var(--ease-out);
+  will-change: transform;
 }
 
 .avatar + .avatar {
   margin-left: -0.55rem;
 }
 
-/* Fan the stack out on hover. */
-
-.avatar-stack:hover .avatar + .avatar {
-  margin-left: 0.15rem;
-}
+/* Fan the stack out on hover, growing left into open space. */
 
 .avatar-stack:hover .avatar {
-  transform: translateY(-2px);
+  transform: translateX(calc((var(--i, 0) - var(--last, 0)) * 0.7rem))
+    translateY(-2px);
 }
 
 .avatar-more {
@@ -460,6 +471,19 @@
 
 .sso:active {
   transform: translateY(0) scale(0.995);
+}
+
+/* White app tile so the Gmail mark stays legible on the dark panel. */
+.gmail-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.5rem;
+  background: #fff;
+  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.45);
 }
 
 .sso-arrow {

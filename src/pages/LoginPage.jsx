@@ -19,6 +19,28 @@ function isDuEmail(value) {
   return value.split('@')[1]?.toLowerCase().trim() === 'du.ac.bd'
 }
 
+// Gmail mark used for the University of Dhaka Google Workspace sign-in.
+function GmailIcon({ size = 18 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="52 42 88 66"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path fill="#4285f4" d="M58 108h14V74L52 59v43c0 3.32 2.69 6 6 6" />
+      <path fill="#34a853" d="M120 108h14c3.32 0 6-2.69 6-6V59l-20 15" />
+      <path fill="#fbbc04" d="M120 48v26l20-15v-8c0-7.42-8.47-11.65-14.4-7.2" />
+      <path fill="#ea4335" d="M72 74V48l24 18 24-18v26L96 92" />
+      <path
+        fill="#c5221f"
+        d="M52 51v8l20 15V48l-5.6-4.2c-5.94-4.45-14.4-.22-14.4 7.2"
+      />
+    </svg>
+  )
+}
+
 const PROOF_AVATARS = [
   { initials: 'AK', background: 'linear-gradient(135deg, #a855f7, #6366f1)' },
   { initials: 'MJ', background: 'linear-gradient(135deg, #f59e0b, #f43f5e)' },
@@ -121,16 +143,18 @@ export default function LoginPage({ onAuthenticated }) {
 
           <div className="showcase-proof reveal" style={{ '--i': 3 }}>
             <div className="avatar-stack" aria-hidden="true">
-              {PROOF_AVATARS.map((avatar) => (
+              {PROOF_AVATARS.map((avatar, index) => (
                 <span
                   key={avatar.initials}
                   className="avatar"
-                  style={{ background: avatar.background }}
+                  style={{ background: avatar.background, '--i': index }}
                 >
                   {avatar.initials}
                 </span>
               ))}
-              <span className="avatar avatar-more">DU</span>
+              <span className="avatar avatar-more" style={{ '--i': PROOF_AVATARS.length }}>
+                DU
+              </span>
             </div>
             <p className="proof-text">
               One campus. <strong>Your people.</strong> A feed made for Dhaka
@@ -162,10 +186,10 @@ export default function LoginPage({ onAuthenticated }) {
             style={{ '--i': 5 }}
             onClick={handleSso}
           >
-            <GraduationCap size={18} />
-            <span>
-              {isJoin ? 'Use a demo DU account' : 'Sign in with DU email'}
+            <span className="gmail-tile">
+              <GmailIcon />
             </span>
+            <span>Sign in with DU email</span>
             <ArrowRight size={18} className="sso-arrow" />
           </button>
 

@@ -14,7 +14,7 @@ import {
   verifyPassword,
 } from './auth.js'
 import { config } from './config.js'
-import { campusFromEmail, db, transaction } from './db.js'
+import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, parseId } from './validation.js'
 
@@ -36,14 +36,7 @@ const publicUser = (row) =>
         department: row.department || '',
         studyYear: row.study_year || '',
         location: row.location || '',
-        interests: (() => {
-          try {
-            const value = JSON.parse(row.interests || '[]')
-            return Array.isArray(value) ? value : []
-          } catch {
-            return []
-          }
-        })(),
+        interests: Array.isArray(row.interests) ? row.interests : [],
         status: row.status,
         joinedAt: row.created_at,
       }
@@ -55,60 +48,70 @@ function fail(res, status, message) {
 
 const normalizeEmail = (value) => asString(value).trim().toLowerCase()
 
-function issueSession(userId, persistent) {
+async function issueSession(client, userId, persistent) {
   const sessionId = createSessionId()
   const expiresAt = Date.now() + config.sessionTtlMs
 
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
-  db.prepare(
-    'INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)',
-  ).run(sessionId, userId, expiresAt)
+  await client.query('DELETE FROM sessions WHERE expires_at <= $1', [Date.now()])
+  await client.query(
+    'INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, $3)',
+    [sessionId, userId, expiresAt],
+  )
 
   const token = createSessionToken(userId, sessionId, expiresAt)
   return { sessionId, cookie: sessionCookie(token, persistent) }
 }
 
-function loadSession(req, res, next) {
+async function loadSession(req, res, next) {
   req.user = null
   req.sessionId = null
 
-  const token = parseCookies(req.headers.cookie)[COOKIE_NAME]
-  if (!token) return next()
+  try {
+    const token = parseCookies(req.headers.cookie)[COOKIE_NAME]
+    if (!token) return next()
 
-  const parsed = readSessionToken(token)
-  if (!parsed) {
-    res.setHeader('Set-Cookie', clearSessionCookie())
-    return next()
-  }
-
-  const session = db
-    .prepare('SELECT id, user_id, expires_at FROM sessions WHERE id = ?')
-    .get(parsed.sessionId)
-
-  const valid =
-    session &&
-    session.user_id === parsed.userId &&
-    Number(session.expires_at) === parsed.expiresAt &&
-    Number(session.expires_at) > Date.now()
-
-  if (!valid) {
-    if (session) {
-      db.prepare('DELETE FROM sessions WHERE id = ?').run(parsed.sessionId)
+    const parsed = readSessionToken(token)
+    if (!parsed) {
+      res.setHeader('Set-Cookie', clearSessionCookie())
+      return next()
     }
-    res.setHeader('Set-Cookie', clearSessionCookie())
-    return next()
-  }
 
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(parsed.userId)
-  if (!user) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(parsed.sessionId)
-    res.setHeader('Set-Cookie', clearSessionCookie())
-    return next()
-  }
+    const { rows } = await query(
+      'SELECT id, user_id, expires_at FROM sessions WHERE id = $1',
+      [parsed.sessionId],
+    )
+    const session = rows[0]
 
-  req.user = user
-  req.sessionId = session.id
-  next()
+    const valid =
+      session &&
+      session.user_id === parsed.userId &&
+      Number(session.expires_at) === parsed.expiresAt &&
+      Number(session.expires_at) > Date.now()
+
+    if (!valid) {
+      if (session) {
+        await query('DELETE FROM sessions WHERE id = $1', [parsed.sessionId])
+      }
+      res.setHeader('Set-Cookie', clearSessionCookie())
+      return next()
+    }
+
+    const userResult = await query('SELECT * FROM users WHERE id = $1', [
+      parsed.userId,
+    ])
+    const user = userResult.rows[0]
+    if (!user) {
+      await query('DELETE FROM sessions WHERE id = $1', [parsed.sessionId])
+      res.setHeader('Set-Cookie', clearSessionCookie())
+      return next()
+    }
+
+    req.user = user
+    req.sessionId = session.id
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 function requireAuth(req, res, next) {
@@ -126,77 +129,77 @@ function requireRole(...roles) {
   }
 }
 
-function listPosts(viewerId) {
-  return db
-    .prepare(
-      `SELECT posts.*, users.name AS author_name, users.role AS author_role,
-              users.campus AS author_campus,
-              (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likes,
-              (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id)
-                AS comment_count,
-              EXISTS(
-                SELECT 1 FROM post_likes
-                WHERE post_id = posts.id AND user_id = ?
-              ) AS liked
-       FROM posts
-       JOIN users ON users.id = posts.author_id
-       ORDER BY posts.id DESC
-       LIMIT 50`,
-    )
-    .all(viewerId ?? -1)
-    .map((row) => ({
-      id: row.id,
-      body: row.body,
-      tag: row.tag,
-      createdAt: row.created_at,
-      likes: row.likes,
-      liked: Boolean(row.liked),
-      commentCount: row.comment_count,
-      author: {
-        id: row.author_id,
-        name: row.author_name,
-        role: row.author_role,
-        campus: row.author_campus,
-      },
-    }))
+async function listPosts(viewerId) {
+  const { rows } = await query(
+    `SELECT posts.*, users.name AS author_name, users.role AS author_role,
+            users.campus AS author_campus,
+            (SELECT COUNT(*)::int FROM post_comments
+              WHERE post_id = posts.id AND deleted_at IS NULL) AS comment_count,
+            EXISTS(
+              SELECT 1 FROM post_reactions
+              WHERE post_id = posts.id AND user_id = $1
+            ) AS liked
+     FROM posts
+     JOIN users ON users.id = posts.author_id
+     WHERE posts.deleted_at IS NULL
+     ORDER BY posts.id DESC
+     LIMIT 50`,
+    [viewerId ?? -1],
+  )
+
+  return rows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    tag: row.tag,
+    createdAt: row.created_at,
+    likes: row.like_count,
+    liked: Boolean(row.liked),
+    commentCount: row.comment_count,
+    author: {
+      id: row.author_id,
+      name: row.author_name,
+      role: row.author_role,
+      campus: row.author_campus,
+    },
+  }))
 }
 
-function listComments(postId) {
-  return db
-    .prepare(
-      `SELECT post_comments.*, users.name AS author_name,
-              users.role AS author_role, users.campus AS author_campus
-       FROM post_comments
-       JOIN users ON users.id = post_comments.author_id
-       WHERE post_comments.post_id = ?
-       ORDER BY post_comments.id ASC`,
-    )
-    .all(postId)
-    .map((row) => ({
-      id: row.id,
-      body: row.body,
-      createdAt: row.created_at,
-      author: {
-        id: row.author_id,
-        name: row.author_name,
-        role: row.author_role,
-        campus: row.author_campus,
-      },
-    }))
+async function listComments(postId) {
+  const { rows } = await query(
+    `SELECT post_comments.*, users.name AS author_name,
+            users.role AS author_role, users.campus AS author_campus
+     FROM post_comments
+     JOIN users ON users.id = post_comments.author_id
+     WHERE post_comments.post_id = $1 AND post_comments.deleted_at IS NULL
+     ORDER BY post_comments.id ASC`,
+    [postId],
+  )
+
+  return rows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    createdAt: row.created_at,
+    author: {
+      id: row.author_id,
+      name: row.author_name,
+      role: row.author_role,
+      campus: row.author_campus,
+    },
+  }))
 }
 
-function requestRow(id) {
-  return db
-    .prepare(
-      `SELECT requests.*,
-              student.name AS student_name, student.campus AS student_campus,
-              expert.name AS expert_name, expert.campus AS expert_campus
-       FROM requests
-       JOIN users AS student ON student.id = requests.student_id
-       JOIN users AS expert  ON expert.id  = requests.expert_id
-       WHERE requests.id = ?`,
-    )
-    .get(id)
+async function requestRow(id) {
+  const { rows } = await query(
+    `SELECT requests.*,
+            student.name AS student_name, student.campus AS student_campus,
+            expert.name AS expert_name, expert.campus AS expert_campus
+     FROM requests
+     JOIN users AS student ON student.id = requests.student_id
+     JOIN users AS expert  ON expert.id  = requests.expert_id
+     WHERE requests.id = $1`,
+    [id],
+  )
+  return rows[0]
 }
 
 const shapeRequest = (row) => ({
@@ -215,6 +218,11 @@ const shapeRequest = (row) => ({
     campus: row.expert_campus,
   },
 })
+
+// Express 5 forwards rejected promises, but wrapping keeps the intent obvious
+// and works the same if a handler is ever called directly.
+const route = (handler) => (req, res, next) =>
+  Promise.resolve(handler(req, res, next)).catch(next)
 
 export function createApp() {
   const app = express()
@@ -240,10 +248,10 @@ export function createApp() {
 
   // ---------- Health ----------
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', route(async (_req, res) => {
     let database = 'ok'
     try {
-      db.prepare('SELECT 1 AS ok').get()
+      await query('SELECT 1 AS ok')
     } catch {
       database = 'unavailable'
     }
@@ -254,11 +262,11 @@ export function createApp() {
       database,
       uptime: Math.round(process.uptime()),
     })
-  })
+  }))
 
   // ---------- Auth ----------
 
-  app.post('/api/auth/register', registerLimiter, (req, res) => {
+  app.post('/api/auth/register', registerLimiter, route(async (req, res) => {
     const body = req.body ?? {}
     const cleanName = asString(body.name).trim()
     const cleanEmail = normalizeEmail(body.email)
@@ -309,22 +317,24 @@ export function createApp() {
       )
     }
 
-    const existing = db
-      .prepare('SELECT id FROM users WHERE email = ?')
-      .get(cleanEmail)
-    if (existing) return fail(res, 409, 'That email is already registered.')
+    const existing = await query('SELECT id FROM users WHERE email = $1', [
+      cleanEmail,
+    ])
+    if (existing.rows[0]) {
+      return fail(res, 409, 'That email is already registered.')
+    }
 
     // Students on an academic domain are verified automatically. Experts need
     // an admin to confirm their credentials.
     const status = role === 'expert' ? 'pending' : 'verified'
 
-    const result = transaction(() => {
-      const { lastInsertRowid } = db
-        .prepare(
-          `INSERT INTO users (name, email, password_hash, role, campus, headline, expertise, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
+    const result = await transaction(async (client) => {
+      const inserted = await client.query(
+        `INSERT INTO users
+           (name, email, password_hash, role, campus, headline, expertise, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [
           cleanName,
           cleanEmail,
           hashPassword(password),
@@ -333,19 +343,18 @@ export function createApp() {
           cleanHeadline || null,
           cleanExpertise || null,
           status,
-        )
-
-      const userId = Number(lastInsertRowid)
-      const session = issueSession(userId, true)
-      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId)
+        ],
+      )
+      const user = inserted.rows[0]
+      const session = await issueSession(client, user.id, true)
       return { user, cookie: session.cookie }
     })
 
     res.setHeader('Set-Cookie', result.cookie)
     res.status(201).json({ user: publicUser(result.user) })
-  })
+  }))
 
-  app.post('/api/auth/login', loginLimiter, (req, res) => {
+  app.post('/api/auth/login', loginLimiter, route(async (req, res) => {
     const body = req.body ?? {}
     const email = normalizeEmail(body.email)
     const password = asString(body.password)
@@ -354,33 +363,38 @@ export function createApp() {
       return fail(res, 401, 'Wrong email or password — try again.')
     }
 
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email)
+    const { rows } = await query('SELECT * FROM users WHERE email = $1', [
+      email,
+    ])
+    const user = rows[0]
     if (!user || !verifyPassword(password, user.password_hash)) {
       return fail(res, 401, 'Wrong email or password — try again.')
     }
 
     // "Remember me" controls whether the cookie outlives the browser session.
     const remember = body.remember !== false
-    const { cookie } = transaction(() => issueSession(user.id, remember))
+    const { cookie } = await transaction((client) =>
+      issueSession(client, user.id, remember),
+    )
 
     res.setHeader('Set-Cookie', cookie)
     res.json({ user: publicUser(user) })
-  })
+  }))
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', route(async (req, res) => {
     if (req.sessionId) {
-      db.prepare('DELETE FROM sessions WHERE id = ?').run(req.sessionId)
+      await query('DELETE FROM sessions WHERE id = $1', [req.sessionId])
     }
     res.setHeader('Set-Cookie', clearSessionCookie())
     res.json({ ok: true })
-  })
+  }))
 
   app.get('/api/auth/me', (req, res) => {
     if (!req.user) return fail(res, 401, 'Not signed in.')
     res.json({ user: publicUser(req.user) })
   })
 
-  app.put('/api/profile', requireAuth, (req, res) => {
+  app.put('/api/profile', requireAuth, route(async (req, res) => {
     const about = asString(req.body?.about).trim()
     const department = asString(req.body?.department).trim()
     const studyYear = asString(req.body?.studyYear).trim()
@@ -405,63 +419,59 @@ export function createApp() {
       return fail(res, 400, 'Keep each interest under 40 characters.')
     }
 
-    db.prepare(`
-      UPDATE users
-      SET about = ?, department = ?, study_year = ?, location = ?, interests = ?
-      WHERE id = ?
-    `).run(
-      about,
-      department,
-      studyYear,
-      location,
-      JSON.stringify(interests),
-      req.user.id,
+    const { rows } = await query(
+      `UPDATE users
+       SET about = $1, department = $2, study_year = $3, location = $4,
+           interests = $5, updated_at = now()
+       WHERE id = $6
+       RETURNING *`,
+      [about, department, studyYear, location, interests, req.user.id],
     )
-    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)
-    res.json({ user: publicUser(updated) })
-  })
+    res.json({ user: publicUser(rows[0]) })
+  }))
 
   // ---------- Stats ----------
 
-  app.get('/api/stats', (_req, res) => {
-    const one = (sql) => db.prepare(sql).get().value
+  app.get('/api/stats', route(async (_req, res) => {
+    const { rows } = await query(`
+      SELECT
+        COUNT(*) FILTER (WHERE role = 'expert' AND status = 'verified') AS experts,
+        COUNT(*) FILTER (WHERE role = 'student') AS students,
+        COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+        COUNT(DISTINCT campus) AS campuses,
+        (SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL) AS posts,
+        (SELECT COUNT(*) FROM requests) AS mentorships
+      FROM users
+    `)
+    const row = rows[0]
     res.json({
-      experts: one(
-        "SELECT COUNT(*) AS value FROM users WHERE role = 'expert' AND status = 'verified'",
-      ),
-      students: one(
-        "SELECT COUNT(*) AS value FROM users WHERE role = 'student'",
-      ),
-      posts: one('SELECT COUNT(*) AS value FROM posts'),
-      mentorships: one('SELECT COUNT(*) AS value FROM requests'),
-      campuses: one('SELECT COUNT(DISTINCT campus) AS value FROM users'),
-      pending: one(
-        "SELECT COUNT(*) AS value FROM users WHERE status = 'pending'",
-      ),
+      experts: row.experts,
+      students: row.students,
+      posts: row.posts,
+      mentorships: row.mentorships,
+      campuses: row.campuses,
+      pending: row.pending,
     })
-  })
+  }))
 
   // ---------- Experts ----------
 
-  app.get('/api/experts', (req, res) => {
+  app.get('/api/experts', route(async (req, res) => {
     const q = asString(req.query.q).trim().toLowerCase().slice(0, 100)
-    const rows = db
-      .prepare(
-        `SELECT * FROM users
-         WHERE role = 'expert' AND status = 'verified'
-         ORDER BY name`,
-      )
-      .all()
+    const { rows } = await query(
+      `SELECT * FROM users
+       WHERE role = 'expert' AND status = 'verified'
+       ORDER BY name`,
+    )
 
     const pendingByExpert = new Map()
     if (req.user) {
-      const pending = db
-        .prepare(
-          `SELECT id, expert_id, status FROM requests
-           WHERE student_id = ? AND status = 'pending'`,
-        )
-        .all(req.user.id)
-      for (const row of pending) {
+      const pending = await query(
+        `SELECT id, expert_id, status FROM requests
+         WHERE student_id = $1 AND status = 'pending'`,
+        [req.user.id],
+      )
+      for (const row of pending.rows) {
         pendingByExpert.set(row.expert_id, { id: row.id, status: row.status })
       }
     }
@@ -479,15 +489,15 @@ export function createApp() {
       }))
 
     res.json({ experts })
-  })
+  }))
 
   // ---------- Posts ----------
 
-  app.get('/api/posts', (req, res) => {
-    res.json({ posts: listPosts(req.user?.id) })
-  })
+  app.get('/api/posts', route(async (req, res) => {
+    res.json({ posts: await listPosts(req.user?.id) })
+  }))
 
-  app.post('/api/posts', writeLimiter, requireAuth, (req, res) => {
+  app.post('/api/posts', writeLimiter, requireAuth, route(async (req, res) => {
     const body = asString(req.body?.body).trim()
     const tag =
       asString(req.body?.tag).trim().slice(0, 24) || 'General'
@@ -497,51 +507,65 @@ export function createApp() {
       return fail(res, 400, 'Keep posts under 600 characters.')
     }
 
-    db.prepare('INSERT INTO posts (author_id, body, tag) VALUES (?, ?, ?)').run(
-      req.user.id,
-      body,
-      tag,
+    await query(
+      'INSERT INTO posts (author_id, body, tag) VALUES ($1, $2, $3)',
+      [req.user.id, body, tag],
     )
-    res.status(201).json({ posts: listPosts(req.user.id) })
-  })
+    res.status(201).json({ posts: await listPosts(req.user.id) })
+  }))
 
-  app.post('/api/posts/:id/like', requireAuth, (req, res) => {
+  app.post('/api/posts/:id/like', requireAuth, route(async (req, res) => {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
 
-    const post = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId)
-    if (!post) return fail(res, 404, 'That post no longer exists.')
-
-    const liked = db
-      .prepare(
-        'SELECT 1 AS hit FROM post_likes WHERE post_id = ? AND user_id = ?',
+    const result = await transaction(async (client) => {
+      const post = await client.query(
+        'SELECT id FROM posts WHERE id = $1 FOR UPDATE',
+        [postId],
       )
-      .get(postId, req.user.id)
+      if (!post.rows[0]) return null
 
-    if (liked) {
-      db.prepare(
-        'DELETE FROM post_likes WHERE post_id = ? AND user_id = ?',
-      ).run(postId, req.user.id)
-    } else {
-      db.prepare(
-        'INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)',
-      ).run(postId, req.user.id)
-    }
+      // Toggle: removing the reaction clears the row, adding it stores one.
+      const removed = await client.query(
+        `DELETE FROM post_reactions WHERE post_id = $1 AND user_id = $2`,
+        [postId, req.user.id],
+      )
+      if (removed.rowCount === 0) {
+        await client.query(
+          'INSERT INTO post_reactions (post_id, user_id) VALUES ($1, $2)',
+          [postId, req.user.id],
+        )
+      }
 
-    res.json({ posts: listPosts(req.user.id) })
-  })
+      // The counter lives on the post row, updated in the same transaction so
+      // readers never see a stale count.
+      const counts = await client.query(
+        `UPDATE posts SET like_count = (
+           SELECT COUNT(*)::int FROM post_reactions WHERE post_id = $1
+         ) WHERE id = $1 RETURNING id`,
+        [postId],
+      )
+      return counts.rows[0] ? true : false
+    })
 
-  app.get('/api/posts/:id/comments', (req, res) => {
+    if (!result) return fail(res, 404, 'That post no longer exists.')
+    res.json({ posts: await listPosts(req.user.id) })
+  }))
+
+  app.get('/api/posts/:id/comments', route(async (req, res) => {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
 
-    const post = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId)
-    if (!post) return fail(res, 404, 'That post no longer exists.')
+    const post = await query(
+      'SELECT id FROM posts WHERE id = $1 AND deleted_at IS NULL',
+      [postId],
+    )
+    if (!post.rows[0]) return fail(res, 404, 'That post no longer exists.')
 
-    res.json({ comments: listComments(postId) })
-  })
+    res.json({ comments: await listComments(postId) })
+  }))
 
-  app.post('/api/posts/:id/comments', writeLimiter, requireAuth, (req, res) => {
+  app.post('/api/posts/:id/comments', writeLimiter, requireAuth, route(async (req, res) => {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
 
@@ -551,65 +575,81 @@ export function createApp() {
       return fail(res, 400, 'Keep replies under 400 characters.')
     }
 
-    const post = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId)
-    if (!post) return fail(res, 404, 'That post no longer exists.')
+    const post = await query(
+      'SELECT id FROM posts WHERE id = $1 AND deleted_at IS NULL',
+      [postId],
+    )
+    if (!post.rows[0]) return fail(res, 404, 'That post no longer exists.')
 
-    db.prepare(
-      'INSERT INTO post_comments (post_id, author_id, body) VALUES (?, ?, ?)',
-    ).run(postId, req.user.id, body)
+    await transaction(async (client) => {
+      await client.query(
+        'INSERT INTO post_comments (post_id, author_id, body) VALUES ($1, $2, $3)',
+        [postId, req.user.id, body],
+      )
+      await client.query(
+        `UPDATE posts SET comment_count = (
+           SELECT COUNT(*)::int FROM post_comments
+           WHERE post_id = $1 AND deleted_at IS NULL
+         ) WHERE id = $1`,
+        [postId],
+      )
+    })
 
-    res.status(201).json({ comments: listComments(postId) })
-  })
+    res.status(201).json({ comments: await listComments(postId) })
+  }))
 
-  app.delete('/api/posts/:id', requireAuth, (req, res) => {
+  app.delete('/api/posts/:id', requireAuth, route(async (req, res) => {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
 
-    const post = db
-      .prepare('SELECT author_id FROM posts WHERE id = ?')
-      .get(postId)
+    const { rows } = await query(
+      'SELECT author_id FROM posts WHERE id = $1 AND deleted_at IS NULL',
+      [postId],
+    )
+    const post = rows[0]
     if (!post) return fail(res, 404, 'That post no longer exists.')
     if (post.author_id !== req.user.id && req.user.role !== 'admin') {
       return fail(res, 403, 'You can only delete your own posts.')
     }
 
-    db.prepare('DELETE FROM posts WHERE id = ?').run(postId)
-    res.json({ posts: listPosts(req.user.id) })
-  })
+    // Soft delete keeps comment threads and reports intact.
+    await query('UPDATE posts SET deleted_at = now() WHERE id = $1', [postId])
+    res.json({ posts: await listPosts(req.user.id) })
+  }))
 
   // ---------- Mentorship ----------
 
-  app.get('/api/requests', requireAuth, (req, res) => {
-    const incoming = db
-      .prepare(
+  app.get('/api/requests', requireAuth, route(async (req, res) => {
+    const incoming = (
+      await query(
         `SELECT requests.*,
                 student.name AS student_name, student.campus AS student_campus,
                 expert.name AS expert_name, expert.campus AS expert_campus
          FROM requests
          JOIN users AS student ON student.id = requests.student_id
          JOIN users AS expert  ON expert.id  = requests.expert_id
-         WHERE requests.expert_id = ? ORDER BY requests.id DESC`,
+         WHERE requests.expert_id = $1 ORDER BY requests.id DESC`,
+        [req.user.id],
       )
-      .all(req.user.id)
-      .map(shapeRequest)
+    ).rows.map(shapeRequest)
 
-    const outgoing = db
-      .prepare(
+    const outgoing = (
+      await query(
         `SELECT requests.*,
                 student.name AS student_name, student.campus AS student_campus,
                 expert.name AS expert_name, expert.campus AS expert_campus
          FROM requests
          JOIN users AS student ON student.id = requests.student_id
          JOIN users AS expert  ON expert.id  = requests.expert_id
-         WHERE requests.student_id = ? ORDER BY requests.id DESC`,
+         WHERE requests.student_id = $1 ORDER BY requests.id DESC`,
+        [req.user.id],
       )
-      .all(req.user.id)
-      .map(shapeRequest)
+    ).rows.map(shapeRequest)
 
     res.json({ incoming, outgoing })
-  })
+  }))
 
-  app.post('/api/requests', writeLimiter, requireAuth, (req, res) => {
+  app.post('/api/requests', writeLimiter, requireAuth, route(async (req, res) => {
     const expertId = parseId(req.body?.expertId)
     const message = asString(req.body?.message).trim()
 
@@ -621,9 +661,11 @@ export function createApp() {
       return fail(res, 400, 'Keep the note under 500 characters.')
     }
 
-    const expert = db
-      .prepare("SELECT * FROM users WHERE id = ? AND role = 'expert'")
-      .get(expertId)
+    const expertResult = await query(
+      "SELECT * FROM users WHERE id = $1 AND role = 'expert'",
+      [expertId],
+    )
+    const expert = expertResult.rows[0]
     if (!expert || expert.status !== 'verified') {
       return fail(res, 404, 'That mentor could not be found.')
     }
@@ -631,13 +673,12 @@ export function createApp() {
       return fail(res, 400, 'You cannot request mentorship from yourself.')
     }
 
-    const duplicate = db
-      .prepare(
-        `SELECT id FROM requests
-         WHERE student_id = ? AND expert_id = ? AND status = 'pending'`,
-      )
-      .get(req.user.id, expertId)
-    if (duplicate) {
+    const duplicate = await query(
+      `SELECT id FROM requests
+       WHERE student_id = $1 AND expert_id = $2 AND status = 'pending'`,
+      [req.user.id, expertId],
+    )
+    if (duplicate.rows[0]) {
       return fail(
         res,
         409,
@@ -645,18 +686,18 @@ export function createApp() {
       )
     }
 
-    const { lastInsertRowid } = db
-      .prepare(
-        'INSERT INTO requests (student_id, expert_id, message) VALUES (?, ?, ?)',
-      )
-      .run(req.user.id, expertId, message)
+    const { rows } = await query(
+      `INSERT INTO requests (student_id, expert_id, message)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [req.user.id, expertId, message],
+    )
 
     res.status(201).json({
-      request: shapeRequest(requestRow(Number(lastInsertRowid))),
+      request: shapeRequest(await requestRow(rows[0].id)),
     })
-  })
+  }))
 
-  app.patch('/api/requests/:id', requireAuth, (req, res) => {
+  app.patch('/api/requests/:id', requireAuth, route(async (req, res) => {
     const requestId = parseId(req.params.id)
     if (!requestId) return fail(res, 400, 'That request id is invalid.')
 
@@ -665,7 +706,10 @@ export function createApp() {
       return fail(res, 400, 'Status must be accepted or declined.')
     }
 
-    const row = db.prepare('SELECT * FROM requests WHERE id = ?').get(requestId)
+    const { rows } = await query('SELECT * FROM requests WHERE id = $1', [
+      requestId,
+    ])
+    const row = rows[0]
     if (!row) return fail(res, 404, 'That request no longer exists.')
     if (row.expert_id !== req.user.id && req.user.role !== 'admin') {
       return fail(res, 403, 'Only the requested mentor can respond.')
@@ -674,43 +718,44 @@ export function createApp() {
       return fail(res, 409, 'This request has already been answered.')
     }
 
-    db.prepare('UPDATE requests SET status = ? WHERE id = ?').run(
+    await query('UPDATE requests SET status = $1 WHERE id = $2', [
       status,
       row.id,
-    )
-    res.json({ request: shapeRequest(requestRow(row.id)) })
-  })
+    ])
+    res.json({ request: shapeRequest(await requestRow(row.id)) })
+  }))
 
   // ---------- Admin verification ----------
 
-  app.get('/api/admin/pending', requireRole('admin'), (_req, res) => {
-    const users = db
-      .prepare(
-        `SELECT * FROM users WHERE status = 'pending' ORDER BY created_at`,
-      )
-      .all()
-      .map(publicUser)
-    res.json({ users })
-  })
+  app.get('/api/admin/pending', requireRole('admin'), route(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT * FROM users WHERE status = 'pending' ORDER BY created_at`,
+    )
+    res.json({ users: rows.map(publicUser) })
+  }))
 
   app.patch(
     '/api/admin/users/:id/approve',
     requireRole('admin'),
-    (req, res) => {
+    route(async (req, res) => {
       const userId = parseId(req.params.id)
       if (!userId) return fail(res, 400, 'That user id is invalid.')
 
-      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId)
+      const { rows } = await query('SELECT * FROM users WHERE id = $1', [
+        userId,
+      ])
+      const user = rows[0]
       if (!user) return fail(res, 404, 'That user no longer exists.')
       if (user.status === 'verified') {
         return fail(res, 400, 'That account is already verified.')
       }
 
-      db.prepare("UPDATE users SET status = 'verified' WHERE id = ?").run(
-        user.id,
+      await query(
+        "UPDATE users SET status = 'verified', updated_at = now() WHERE id = $1",
+        [user.id],
       )
       res.json({ user: publicUser({ ...user, status: 'verified' }) })
-    },
+    }),
   )
 
   // ---------- Static build (production) ----------
@@ -742,27 +787,18 @@ export function createApp() {
     }
 
     // Translate database constraint violations without exposing SQL details.
-    if (error?.errcode === 2067 || error?.errcode === 1555) {
+    if (error?.code === '23505') {
       return fail(res, 409, 'That record already exists.')
     }
-    if (error?.errcode === 787) {
+    if (error?.code === '23503') {
       return fail(
         res,
         409,
         'That action references something that no longer exists.',
       )
     }
-    if (typeof error?.message === 'string') {
-      if (/UNIQUE constraint failed/i.test(error.message)) {
-        return fail(res, 409, 'That record already exists.')
-      }
-      if (/FOREIGN KEY constraint failed/i.test(error.message)) {
-        return fail(
-          res,
-          409,
-          'That action references something that no longer exists.',
-        )
-      }
+    if (error?.code === '23514') {
+      return fail(res, 400, 'That value is not allowed.')
     }
 
     console.error(

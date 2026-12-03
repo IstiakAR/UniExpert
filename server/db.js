@@ -1,122 +1,103 @@
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import pg from 'pg'
 import { hashPassword } from './auth.js'
 import { config } from './config.js'
 
-if (config.isTest && !process.env.DB_PATH) {
-  throw new Error(
-    'Refusing to open the development database in tests. Set DB_PATH to a temporary file.',
-  )
+const MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url))
+
+// pg returns BIGINT/NUMERIC as strings by default to avoid precision loss.
+// Our ids are well inside Number.MAX_SAFE_INTEGER, so returning numbers keeps
+// the API JSON identical to what the frontend already expects.
+pg.types.setTypeParser(pg.types.builtins.INT8, (value) => Number(value))
+pg.types.setTypeParser(pg.types.builtins.NUMERIC, (value) => Number(value))
+// Return DATE columns as YYYY-MM-DD strings rather than local-midnight Date
+// objects, which shift depending on the server timezone.
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) => value)
+
+export const pool = new pg.Pool({
+  connectionString: config.databaseUrl,
+  max: config.databasePoolMax,
+})
+
+// Fail fast at boot with a readable message instead of on the first request.
+pool.on('error', (error) => {
+  console.error('[db] idle client error', error.message)
+})
+
+export async function query(text, params = []) {
+  return pool.query(text, params)
 }
 
-if (config.databasePath !== ':memory:') {
-  mkdirSync(dirname(config.databasePath), { recursive: true })
-}
-
-export const db = new DatabaseSync(config.databasePath)
-
-db.exec('PRAGMA journal_mode = WAL;')
-db.exec('PRAGMA foreign_keys = ON;')
-db.exec('PRAGMA busy_timeout = 5000;')
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    name          TEXT    NOT NULL,
-    email         TEXT    NOT NULL UNIQUE,
-    password_hash TEXT    NOT NULL,
-    role          TEXT    NOT NULL DEFAULT 'student',
-    campus        TEXT    NOT NULL,
-    headline      TEXT,
-    expertise     TEXT,
-    status        TEXT    NOT NULL DEFAULT 'pending',
-    created_at    TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS sessions (
-    id         TEXT    PRIMARY KEY,
-    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires_at INTEGER NOT NULL,
-    created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS posts (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    body       TEXT    NOT NULL,
-    tag        TEXT,
-    created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS post_likes (
-    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    PRIMARY KEY (post_id, user_id)
-  );
-
-  CREATE TABLE IF NOT EXISTS post_comments (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-    author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    body       TEXT    NOT NULL,
-    created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS requests (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expert_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    message    TEXT    NOT NULL,
-    status     TEXT    NOT NULL DEFAULT 'pending',
-    created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-  CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
-  CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
-  CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
-  CREATE INDEX IF NOT EXISTS idx_post_likes_user ON post_likes(user_id);
-  CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id);
-  CREATE INDEX IF NOT EXISTS idx_requests_student ON requests(student_id, status);
-  CREATE INDEX IF NOT EXISTS idx_requests_expert ON requests(expert_id, status);
-`)
-
-// Add profile fields to databases created by earlier app versions.
-const userColumns = new Set(
-  db.prepare('PRAGMA table_info(users)').all().map((column) => column.name),
-)
-for (const [name, type] of [
-  ['about', 'TEXT'],
-  ['department', 'TEXT'],
-  ['study_year', 'TEXT'],
-  ['location', 'TEXT'],
-  ['interests', "TEXT NOT NULL DEFAULT '[]'"],
-]) {
-  if (!userColumns.has(name)) {
-    db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`)
-  }
-}
-
-// Runs synchronous database work in a transaction and rolls back on failure.
-export function transaction(fn) {
-  db.exec('BEGIN IMMEDIATE')
+// Runs `fn(client)` inside a transaction, rolling back on any thrown error.
+// Every statement in `fn` must use the passed client, not the pool.
+export async function transaction(fn) {
+  const client = await pool.connect()
   try {
-    const result = fn()
-    db.exec('COMMIT')
+    await client.query('BEGIN')
+    const result = await fn(client)
+    await client.query('COMMIT')
     return result
   } catch (error) {
     try {
-      db.exec('ROLLBACK')
+      await client.query('ROLLBACK')
     } catch {
       // The original error is the one worth reporting.
     }
     throw error
+  } finally {
+    client.release()
   }
 }
 
-export function closeDatabase() {
-  db.close()
+export async function migrate() {
+  const client = await pool.connect()
+  try {
+    // A single advisory lock means two booting processes cannot migrate at
+    // the same time; the second waits, then re-runs the idempotent file.
+    await client.query('SELECT pg_advisory_lock(728391)')
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        name       TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `)
+
+    const applied = new Set(
+      (await client.query('SELECT name FROM schema_migrations')).rows.map(
+        (row) => row.name,
+      ),
+    )
+
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((file) => file.endsWith('.sql'))
+      .sort()
+
+    for (const file of files) {
+      if (applied.has(file)) continue
+      const sql = readFileSync(`${MIGRATIONS_DIR}${file}`, 'utf8')
+      await client.query('BEGIN')
+      try {
+        await client.query(sql)
+        await client.query(
+          'INSERT INTO schema_migrations (name) VALUES ($1)',
+          [file],
+        )
+        await client.query('COMMIT')
+        console.log(`[db] applied migration ${file}`)
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      }
+    }
+  } finally {
+    await client.query('SELECT pg_advisory_unlock(728391)')
+    client.release()
+  }
+}
+
+export async function closeDatabase() {
+  await pool.end()
 }
 
 // UniExpert is only for the University of Dhaka community: no other campus
@@ -128,32 +109,18 @@ export function campusFromEmail(email) {
   return domain === 'du.ac.bd' ? 'University of Dhaka' : null
 }
 
-export function seed() {
-  const { count } = db.prepare('SELECT COUNT(*) AS count FROM users').get()
-  if (count > 0) return false
+export async function seed() {
+  const { rows } = await query('SELECT COUNT(*)::int AS count FROM users')
+  if (rows[0].count > 0) return false
 
   const demo = hashPassword('campus1234')
   const admin = hashPassword('admin1234')
 
-  return transaction(() => {
+  return transaction(async (client) => {
     // Re-check inside the transaction so two concurrent first boots cannot
     // both seed the database.
-    const again = db.prepare('SELECT COUNT(*) AS count FROM users').get()
-    if (again.count > 0) return false
-
-    const insertUser = db.prepare(`
-      INSERT INTO users (name, email, password_hash, role, campus, headline, expertise, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    const insertPost = db.prepare(
-      'INSERT INTO posts (author_id, body, tag) VALUES (?, ?, ?)',
-    )
-    const insertLike = db.prepare(
-      'INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)',
-    )
-    const insertRequest = db.prepare(
-      'INSERT INTO requests (student_id, expert_id, message) VALUES (?, ?, ?)',
-    )
+    const again = await client.query('SELECT COUNT(*)::int AS count FROM users')
+    if (again.rows[0].count > 0) return false
 
     const people = [
       ['Dr. Naila Rahman', 'naila@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Faculty, Department of Computer Science', 'Machine Learning, Research, Thesis', 'verified'],
@@ -171,62 +138,55 @@ export function seed() {
 
     const ids = {}
     for (const person of people) {
-      const { lastInsertRowid } = insertUser.run(...person)
-      ids[person[1]] = Number(lastInsertRowid)
+      const { rows } = await client.query(
+        `INSERT INTO users (name, email, password_hash, role, campus, headline, expertise, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id`,
+        person,
+      )
+      ids[person[1]] = rows[0].id
     }
 
-    const postIds = [
-      insertPost.run(
-        ids['naila@du.ac.bd'],
-        'Office hours are open this Friday at the CSE department — bring a paper you want to tear apart. First-years very welcome.',
-        'Research',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['marcus@du.ac.bd'],
-        'Portfolio review thread: drop a link and I will give you three concrete fixes, no fluff.',
-        'Design',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['priya@du.ac.bd'],
-        'Interviewed 40 new grads this quarter. The thing that separates offers: you can explain a tradeoff you chose.',
-        'Careers',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['alex@du.ac.bd'],
-        'Anyone else taking CSE 311 this semester and want to form a study group? Thinking Thursday afternoons at the central library.',
-        'Study Group',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['tom@du.ac.bd'],
-        'Reminder that the economics seminar series is open to students — the causal inference session is the one to catch.',
-        'Events',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['jonas@du.ac.bd'],
-        'Internship openings at a Dhaka product studio — reply if you want the application link.',
-        'Internships',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['priya@du.ac.bd'],
-        'Hiring: junior backend role at a DU alumni startup. Send your CV and a project you are proud of.',
-        'Jobs',
-      ).lastInsertRowid,
-      insertPost.run(
-        ids['maya@du.ac.bd'],
-        'Best quiet spots on campus before finals? The central library is getting packed by 10am.',
-        'General',
-      ).lastInsertRowid,
-    ].map(Number)
+    const posts = [
+      ['naila@du.ac.bd', 'Office hours are open this Friday at the CSE department — bring a paper you want to tear apart. First-years very welcome.', 'Research'],
+      ['marcus@du.ac.bd', 'Portfolio review thread: drop a link and I will give you three concrete fixes, no fluff.', 'Design'],
+      ['priya@du.ac.bd', 'Interviewed 40 new grads this quarter. The thing that separates offers: you can explain a tradeoff you chose.', 'Careers'],
+      ['alex@du.ac.bd', 'Anyone else taking CSE 311 this semester and want to form a study group? Thinking Thursday afternoons at the central library.', 'Study Group'],
+      ['tom@du.ac.bd', 'Reminder that the economics seminar series is open to students — the causal inference session is the one to catch.', 'Events'],
+      ['jonas@du.ac.bd', 'Internship openings at a Dhaka product studio — reply if you want the application link.', 'Internships'],
+      ['priya@du.ac.bd', 'Hiring: junior backend role at a DU alumni startup. Send your CV and a project you are proud of.', 'Jobs'],
+      ['maya@du.ac.bd', 'Best quiet spots on campus before finals? The central library is getting packed by 10am.', 'General'],
+    ]
 
-    insertLike.run(postIds[0], ids['maya@du.ac.bd'])
-    insertLike.run(postIds[2], ids['dan@du.ac.bd'])
-    insertLike.run(postIds[2], ids['alex@du.ac.bd'])
+    const postIds = []
+    for (const [email, body, tag] of posts) {
+      const { rows } = await client.query(
+        'INSERT INTO posts (author_id, body, tag) VALUES ($1, $2, $3) RETURNING id',
+        [ids[email], body, tag],
+      )
+      postIds.push(rows[0].id)
+    }
 
-    insertRequest.run(
-      ids['maya@du.ac.bd'],
-      ids['naila@du.ac.bd'],
-      'Hi Dr. Rahman — I am working on an HCI thesis about model explanations and would love 20 minutes of your perspective.',
-    )
+    const likes = [
+      [0, 'maya@du.ac.bd'],
+      [2, 'dan@du.ac.bd'],
+      [2, 'alex@du.ac.bd'],
+    ]
+    for (const [index, email] of likes) {
+      await client.query(
+        `INSERT INTO post_reactions (post_id, user_id)
+         VALUES ($1, $2)
+         ON CONFLICT DO NOTHING`,
+        [postIds[index], ids[email]],
+      )
+    }
+
+    // Keep the denormalized counters in step with the seeded rows.
+    await client.query(`
+      UPDATE posts p SET like_count = (
+        SELECT COUNT(*)::int FROM post_reactions r WHERE r.post_id = p.id
+      )
+    `)
 
     return true
   })

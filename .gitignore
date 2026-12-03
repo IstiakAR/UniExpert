@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+# Leftover SQLite files from older checkouts
 server/data
 dist-ssr
 *.local

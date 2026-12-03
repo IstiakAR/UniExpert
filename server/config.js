@@ -1,5 +1,3 @@
-import { fileURLToPath } from 'node:url'
-
 const env = process.env
 
 function readInt(name, fallback, { min = 0 } = {}) {
@@ -33,14 +31,28 @@ const sessionTtlDays = readInt('SESSION_TTL_DAYS', 7, { min: 1 })
 const port = readInt('PORT', 4000, { min: 1 })
 if (port > 65535) throw new Error('PORT must be between 1 and 65535.')
 
-const databasePath =
-  env.DB_PATH || fileURLToPath(new URL('./data/uniexpert.db', import.meta.url))
+// Postgres connection string. Defaults work on a stock local PostgreSQL using
+// the current OS user over the Unix socket (peer auth), so `npm run db:setup`
+// followed by `npm run dev:all` works without editing any file.
+const databaseUrl =
+  env.DATABASE_URL ||
+  env.PG_URL ||
+  `postgres:///${env.PGDATABASE || 'uniexpert'}`
+
+if (isTest && !env.DATABASE_URL && !env.PG_URL && !env.PGDATABASE) {
+  throw new Error(
+    'Tests must set DATABASE_URL (or PG_URL/PGDATABASE) to a throwaway database.',
+  )
+}
+
+const databasePoolMax = readInt('DATABASE_POOL_MAX', 10, { min: 1 })
 
 export const config = Object.freeze({
   isProduction,
   isTest,
   port,
-  databasePath,
+  databaseUrl,
+  databasePoolMax,
   seedDemoData:
     env.SEED_DEMO_DATA !== '0' && env.SEED_DEMO_DATA !== 'false',
   trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',

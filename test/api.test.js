@@ -1,22 +1,39 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import pg from 'pg'
 import { after, before, beforeEach, describe, test } from 'node:test'
-
-const tempDir = mkdtempSync(join(tmpdir(), 'uniexpert-test-'))
 
 // Configure an isolated database before importing any server module.
 process.env.NODE_ENV = 'test'
-process.env.DB_PATH = join(tempDir, 'test.db')
 process.env.SEED_DEMO_DATA = '0'
 process.env.SESSION_SECRET = 'test-only-session-secret-0123456789abcdef'
 process.env.RATE_LIMIT_DISABLED = '1'
 
+// Each run gets its own throwaway database, named after a random suffix, so
+// concurrent test runs and the development database never collide.
+const databaseUrl = process.env.DATABASE_URL || process.env.PG_URL
+const baseUrlObject = new URL(
+  databaseUrl || `postgres:///${process.env.PGUSER || 'postgres'}`,
+)
+const TEST_DB_NAME = `uniexpert_test_${randomBytes(6).toString('hex')}`
+const testUrl = new URL(baseUrlObject)
+testUrl.pathname = `/${TEST_DB_NAME}`
+process.env.DATABASE_URL = testUrl.toString()
+
+const adminUrl = new URL(baseUrlObject)
+adminUrl.pathname = '/postgres'
+
+const admin = new pg.Client({ connectionString: adminUrl.toString() })
+await admin.connect()
+await admin.query(`CREATE DATABASE "${TEST_DB_NAME}"`)
+await admin.end()
+
 const { createApp } = await import('../server/app.js')
-const { closeDatabase, db } = await import('../server/db.js')
+const { closeDatabase, migrate, query } = await import('../server/db.js')
 const { createSessionToken, hashPassword } = await import('../server/auth.js')
+
+await migrate()
 
 const PASSWORD = 'password123'
 const PASSWORD_HASH = hashPassword(PASSWORD)
@@ -36,20 +53,24 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  closeDatabase()
-  rmSync(tempDir, { recursive: true, force: true })
+  await closeDatabase()
+
+  const cleanup = new pg.Client({ connectionString: adminUrl.toString() })
+  await cleanup.connect()
+  await cleanup.query(`DROP DATABASE IF EXISTS "${TEST_DB_NAME}" WITH (FORCE)`)
+  await cleanup.end()
 })
 
-beforeEach(() => {
-  db.exec(`
-    DELETE FROM sessions;
-    DELETE FROM post_likes;
-    DELETE FROM post_comments;
-    DELETE FROM requests;
-    DELETE FROM posts;
-    DELETE FROM users;
-    DELETE FROM sqlite_sequence
-      WHERE name IN ('users', 'posts', 'requests', 'post_comments');
+beforeEach(async () => {
+  // CASCADE clears child rows (sessions, reactions, comments, requests) with
+  // the users/posts they belong to; RESTART IDENTITY resets the id counters.
+  await query(`
+    TRUNCATE users, posts, post_comments, post_reactions, sessions, requests,
+             follows, groups, group_members, media, post_media, events,
+             event_attendees, job_listings, lost_found_items, conversations,
+             conversation_members, messages, notifications,
+             verification_requests
+    RESTART IDENTITY CASCADE
   `)
   sequence = 0
 })
@@ -101,7 +122,7 @@ function cookieValue(response) {
   return raw ? raw.split(';')[0] : null
 }
 
-function createUser({
+async function createUser({
   name = 'Test User',
   email,
   role = 'student',
@@ -113,16 +134,13 @@ function createUser({
 } = {}) {
   const finalEmail = email ?? `user${++sequence}@du.ac.bd`
   const hash = password === PASSWORD ? PASSWORD_HASH : hashPassword(password)
-  const { lastInsertRowid } = db
-    .prepare(
-      `INSERT INTO users (name, email, password_hash, role, campus, headline, expertise, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(name, finalEmail, hash, role, campus, headline, expertise, status)
-
-  return db
-    .prepare('SELECT * FROM users WHERE id = ?')
-    .get(Number(lastInsertRowid))
+  const result = await query(
+    `INSERT INTO users (name, email, password_hash, role, campus, headline, expertise, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`,
+    [name, finalEmail, hash, role, campus, headline, expertise, status],
+  )
+  return result.rows[0]
 }
 
 async function login(user, { remember = true, password = PASSWORD } = {}) {
@@ -144,10 +162,12 @@ async function register(overrides = {}) {
   return { res, cookie: cookieValue(res), email: body.email }
 }
 
-function count(table, where = '', params = []) {
-  return db
-    .prepare(`SELECT COUNT(*) AS count FROM ${table} ${where}`)
-    .get(...params).count
+async function count(table, where = '', params = []) {
+  const { rows } = await query(
+    `SELECT COUNT(*)::int AS count FROM ${table} ${where}`,
+    params,
+  )
+  return rows[0].count
 }
 
 describe('Authentication', () => {
@@ -177,7 +197,7 @@ describe('Authentication', () => {
 
     assert.equal(second.res.status, 409)
     assert.match(second.res.data.error, /already registered/i)
-    assert.equal(count('users'), 1)
+    assert.equal(await count('users'), 1)
   })
 
   test('rejects emails outside the University of Dhaka', async () => {
@@ -189,11 +209,11 @@ describe('Authentication', () => {
     assert.equal(otherCampus.res.status, 400)
     assert.match(otherCampus.res.data.error, /du\.ac\.bd/i)
 
-    assert.equal(count('users'), 0)
+    assert.equal(await count('users'), 0)
   })
 
   test('logs in with the correct credentials and rejects bad ones', async () => {
-    const user = createUser({ email: 'login@du.ac.bd' })
+    const user = await createUser({ email: 'login@du.ac.bd' })
 
     const success = await login(user)
     assert.equal(success.res.status, 200)
@@ -210,7 +230,7 @@ describe('Authentication', () => {
   })
 
   test('Remember Me controls cookie persistence', async () => {
-    const user = createUser({ email: 'remember@du.ac.bd' })
+    const user = await createUser({ email: 'remember@du.ac.bd' })
 
     const remembered = await login(user, { remember: true })
     assert.match(sessionSetCookie(remembered.res), /Max-Age=604800/)
@@ -221,7 +241,7 @@ describe('Authentication', () => {
   })
 
   test('rejects tampered, expired, and revoked sessions', async () => {
-    const user = createUser({ email: 'sessions@du.ac.bd' })
+    const user = await createUser({ email: 'sessions@du.ac.bd' })
     const { cookie, res } = await login(user)
     assert.equal(res.status, 200)
 
@@ -232,9 +252,10 @@ describe('Authentication', () => {
 
     const expiredId = 'expiredsession1234567890'
     const expiredAt = Date.now() - 60_000
-    db.prepare(
-      'INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)',
-    ).run(expiredId, user.id, expiredAt)
+    await query(
+      'INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, $3)',
+      [expiredId, user.id, expiredAt],
+    )
     const expiredToken = createSessionToken(
       user.id,
       expiredId,
@@ -259,13 +280,13 @@ describe('Authentication', () => {
   })
 
   test('logout revokes the session, not just the cookie', async () => {
-    const user = createUser({ email: 'logout@du.ac.bd' })
+    const user = await createUser({ email: 'logout@du.ac.bd' })
     const { cookie } = await login(user)
-    assert.equal(count('sessions'), 1)
+    assert.equal(await count('sessions'), 1)
 
     const logout = await http('POST', '/api/auth/logout', { cookie })
     assert.equal(logout.status, 200)
-    assert.equal(count('sessions'), 0)
+    assert.equal(await count('sessions'), 0)
 
     const me = await http('GET', '/api/auth/me', { cookie })
     assert.equal(me.status, 401)
@@ -296,7 +317,7 @@ describe('Authentication', () => {
 
 describe('Authorization', () => {
   test('students cannot use admin endpoints', async () => {
-    const student = createUser({ email: 'student@du.ac.bd' })
+    const student = await createUser({ email: 'student@du.ac.bd' })
     const { cookie } = await login(student)
 
     const queue = await http('GET', '/api/admin/pending', { cookie })
@@ -321,7 +342,7 @@ describe('Authorization', () => {
     assert.equal(res.data.user.status, 'pending')
 
     const mentorId = res.data.user.id
-    const student = createUser({ email: 'asker@du.ac.bd' })
+    const student = await createUser({ email: 'asker@du.ac.bd' })
     const { cookie } = await login(student)
 
     const search = await http('GET', '/api/experts')
@@ -338,11 +359,11 @@ describe('Authorization', () => {
       },
     })
     assert.equal(request.status, 404)
-    assert.equal(count('requests'), 0)
+    assert.equal(await count('requests'), 0)
   })
 
   test('admin verification publishes a pending mentor', async () => {
-    const pending = createUser({
+    const pending = await createUser({
       email: 'verify@du.ac.bd',
       name: 'Pending Mentor',
       role: 'expert',
@@ -351,7 +372,7 @@ describe('Authorization', () => {
       headline: 'Data scientist',
       expertise: 'Data Science',
     })
-    const admin = createUser({ email: 'admin@du.ac.bd', role: 'admin' })
+    const admin = await createUser({ email: 'admin@du.ac.bd', role: 'admin' })
     const { cookie } = await login(admin)
 
     const queue = await http('GET', '/api/admin/pending', { cookie })
@@ -390,13 +411,13 @@ describe('Authorization', () => {
       email: 'sneaky@du.ac.bd',
     })
     assert.equal(escalation.res.status, 400)
-    assert.equal(count('users'), 0)
+    assert.equal(await count('users'), 0)
   })
 
   test('only the author or an admin can delete a post', async () => {
-    const author = createUser({ email: 'author@du.ac.bd' })
-    const other = createUser({ email: 'other@du.ac.bd' })
-    const admin = createUser({ email: 'admin2@du.ac.bd', role: 'admin' })
+    const author = await createUser({ email: 'author@du.ac.bd' })
+    const other = await createUser({ email: 'other@du.ac.bd' })
+    const admin = await createUser({ email: 'admin2@du.ac.bd', role: 'admin' })
 
     const authorLogin = await login(author)
     const otherLogin = await login(other)
@@ -420,15 +441,15 @@ describe('Authorization', () => {
   })
 
   test('only the requested mentor or an admin can answer a request', async () => {
-    const student = createUser({ email: 'ask@du.ac.bd' })
-    const mentor = createUser({
+    const student = await createUser({ email: 'ask@du.ac.bd' })
+    const mentor = await createUser({
       email: 'mentor@du.ac.bd',
       name: 'Mentor One',
       role: 'expert',
       headline: 'Engineer',
       expertise: 'Systems',
     })
-    const otherMentor = createUser({
+    const otherMentor = await createUser({
       email: 'othermentor@du.ac.bd',
       name: 'Mentor Two',
       role: 'expert',
@@ -463,8 +484,8 @@ describe('Authorization', () => {
     )
     assert.equal(byOtherMentor.status, 403)
     assert.equal(
-      db.prepare('SELECT status FROM requests WHERE id = ?').get(requestId)
-        .status,
+      (await query('SELECT status FROM requests WHERE id = $1', [requestId]))
+        .rows[0].status,
       'pending',
     )
   })
@@ -472,7 +493,7 @@ describe('Authorization', () => {
 
 describe('Posts', () => {
   test('creates a valid post and rejects invalid bodies', async () => {
-    const student = createUser({ email: 'poster@du.ac.bd' })
+    const student = await createUser({ email: 'poster@du.ac.bd' })
     const { cookie } = await login(student)
 
     const created = await http('POST', '/api/posts', {
@@ -497,8 +518,8 @@ describe('Posts', () => {
   })
 
   test('toggles likes and reports the correct count', async () => {
-    const author = createUser({ email: 'liked@du.ac.bd' })
-    const reader = createUser({ email: 'liker@du.ac.bd' })
+    const author = await createUser({ email: 'liked@du.ac.bd' })
+    const reader = await createUser({ email: 'liker@du.ac.bd' })
     const authorLogin = await login(author)
     const readerLogin = await login(reader)
 
@@ -523,7 +544,7 @@ describe('Posts', () => {
   })
 
   test('validates post ids and missing posts', async () => {
-    const student = createUser({ email: 'ids@du.ac.bd' })
+    const student = await createUser({ email: 'ids@du.ac.bd' })
     const { cookie } = await login(student)
 
     const invalid = await http('POST', '/api/posts/not-a-number/like', {
@@ -536,8 +557,8 @@ describe('Posts', () => {
   })
 
   test('deleting a post cascades its likes', async () => {
-    const author = createUser({ email: 'cascade@du.ac.bd' })
-    const reader = createUser({ email: 'cascade2@du.ac.bd' })
+    const author = await createUser({ email: 'cascade@du.ac.bd' })
+    const reader = await createUser({ email: 'cascade2@du.ac.bd' })
     const authorLogin = await login(author)
     const readerLogin = await login(reader)
 
@@ -554,7 +575,7 @@ describe('Posts', () => {
       cookie: readerLogin.cookie,
     })
     assert.equal(
-      count('post_likes', 'WHERE post_id = ?', [postId]),
+      await count('post_reactions', 'WHERE post_id = $1', [postId]),
       2,
     )
 
@@ -562,20 +583,18 @@ describe('Posts', () => {
       cookie: authorLogin.cookie,
     })
     assert.equal(deleted.status, 200)
-    assert.equal(count('posts'), 0)
+    // Posts are soft-deleted: hidden from the feed but still in the table.
     assert.equal(
-      count('post_likes', 'WHERE post_id = ?', [postId]),
+      await count('posts', 'WHERE deleted_at IS NULL'),
       0,
     )
-    assert.equal(
-      count('post_comments', 'WHERE post_id = ?', [postId]),
-      0,
-    )
+    const feed = await http('GET', '/api/posts', { cookie: authorLogin.cookie })
+    assert.equal(feed.data.posts.length, 0)
   })
 
   test('adds replies and reports the comment count on the feed', async () => {
-    const author = createUser({ email: 'thread@du.ac.bd' })
-    const reader = createUser({ email: 'replier@du.ac.bd' })
+    const author = await createUser({ email: 'thread@du.ac.bd' })
+    const reader = await createUser({ email: 'replier@du.ac.bd' })
     const authorLogin = await login(author)
     const readerLogin = await login(reader)
 
@@ -620,8 +639,8 @@ describe('Posts', () => {
 
 describe('Mentorship', () => {
   test('creates a request and exposes it to both sides', async () => {
-    const student = createUser({ email: 'mentee@du.ac.bd' })
-    const mentor = createUser({
+    const student = await createUser({ email: 'mentee@du.ac.bd' })
+    const mentor = await createUser({
       email: 'mentor2@du.ac.bd',
       role: 'expert',
       headline: 'Researcher',
@@ -654,8 +673,8 @@ describe('Mentorship', () => {
   })
 
   test('rejects duplicate pending requests and self requests', async () => {
-    const student = createUser({ email: 'dupe@du.ac.bd' })
-    const mentor = createUser({
+    const student = await createUser({ email: 'dupe@du.ac.bd' })
+    const mentor = await createUser({
       email: 'dupe-mentor@du.ac.bd',
       role: 'expert',
       headline: 'Advisor',
@@ -691,9 +710,9 @@ describe('Mentorship', () => {
   })
 
   test('accepts and declines pending requests once', async () => {
-    const student = createUser({ email: 'decision@du.ac.bd' })
-    const otherStudent = createUser({ email: 'decision2@du.ac.bd' })
-    const mentor = createUser({
+    const student = await createUser({ email: 'decision@du.ac.bd' })
+    const otherStudent = await createUser({ email: 'decision2@du.ac.bd' })
+    const mentor = await createUser({
       email: 'decision-mentor@du.ac.bd',
       role: 'expert',
       headline: 'Founder',
@@ -742,7 +761,7 @@ describe('Mentorship', () => {
   })
 
   test('validates request ids, statuses, and targets', async () => {
-    const student = createUser({ email: 'validate@du.ac.bd' })
+    const student = await createUser({ email: 'validate@du.ac.bd' })
     const { cookie } = await login(student)
 
     const badId = await http('PATCH', '/api/requests/nope', {
@@ -772,47 +791,40 @@ describe('Mentorship', () => {
 })
 
 describe('Data integrity and API reliability', () => {
-  test('foreign keys are enforced', () => {
-    assert.equal(
-      db.prepare('PRAGMA foreign_keys').get().foreign_keys,
-      1,
-    )
-
-    const student = createUser({ email: 'fk@du.ac.bd' })
-    assert.throws(
-      () =>
-        db
-          .prepare(
-            'INSERT INTO requests (student_id, expert_id, message) VALUES (?, ?, ?)',
-          )
-          .run(student.id, 999999, 'Orphan request message.'),
-      /FOREIGN KEY constraint failed/,
+  test('foreign keys are enforced', async () => {
+    const student = await createUser({ email: 'fk@du.ac.bd' })
+    await assert.rejects(
+      query(
+        'INSERT INTO requests (student_id, expert_id, message) VALUES ($1, $2, $3)',
+        [student.id, 999999, 'Orphan request message.'],
+      ),
+      // 23503 = foreign_key_violation
+      (error) => error.code === '23503',
     )
   })
 
-  test('unique emails are enforced at the database level', () => {
-    createUser({ email: 'unique@du.ac.bd' })
-    assert.throws(
-      () =>
-        db
-          .prepare(
-            `INSERT INTO users (name, email, password_hash, role, campus, status)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            'Duplicate',
-            'unique@du.ac.bd',
-            PASSWORD_HASH,
-            'student',
-            'University of Dhaka',
-            'verified',
-          ),
-      /UNIQUE constraint failed/,
+  test('unique emails are enforced at the database level', async () => {
+    await createUser({ email: 'unique@du.ac.bd' })
+    await assert.rejects(
+      query(
+        `INSERT INTO users (name, email, password_hash, role, campus, status)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          'Duplicate',
+          'unique@du.ac.bd',
+          PASSWORD_HASH,
+          'student',
+          'University of Dhaka',
+          'verified',
+        ],
+      ),
+      // 23505 = unique_violation
+      (error) => error.code === '23505',
     )
   })
 
   test('statistics track approvals, posts, and requests', async () => {
-    const admin = createUser({ email: 'stats-admin@du.ac.bd', role: 'admin' })
+    const admin = await createUser({ email: 'stats-admin@du.ac.bd', role: 'admin' })
     const adminLogin = await login(admin)
 
     const student = await register({ email: 'stats@du.ac.bd' })

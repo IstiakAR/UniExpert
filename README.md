@@ -264,6 +264,20 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
   either `LoginPage` or `DashboardPage`. All HTTP goes through `src/lib/api.js`.
   `createdAt` / `joinedAt` are ISO-8601 UTC strings from Postgres and render
   correctly with the existing `timeAgo` / `joined` helpers.
+- **Categories vs groups** — categories are public topics
+  (`All Posts`, `Campus Life`, `Internships`, `Jobs`, `Events`, `Opportunities`)
+  reached from the header, the sidebar and the "Browse Categories" rail; a post
+  carries one tag and tags map to a category. Groups are private communities
+  with membership (`groups` / `group_members` tables exist, no routes yet), so
+  the Groups page only shows an honest empty state and never invents members.
+- **Mentorship** — the member app calls the existing `/api/experts` and
+  `/api/requests` routes: students browse verified mentors, send a request with
+  a note, and verified mentors accept or decline incoming ones. No new server
+  code was needed.
+- **Messages** — the `conversations` / `messages` tables exist, but no HTTP
+  routes do. The Messages page is a labelled local preview that keeps threads in
+  `localStorage` (`uniexpert:preview-messages:<userId>`); nothing is sent to
+  another person until a messaging API is added.
 
 ## API
 
@@ -275,16 +289,16 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
 | POST   | `/api/auth/logout`             | Revoke the current session           |
 | GET    | `/api/auth/me`                 | Current user                         |
 | GET    | `/api/stats`                   | Network counters                     |
-| GET    | `/api/experts?q=`              | Legacy verified mentors, searchable  |
+| GET    | `/api/experts?q=`              | Verified mentors, searchable         |
 | GET    | `/api/posts`                   | Campus feed                          |
 | POST   | `/api/posts`                   | Create a post                        |
 | POST   | `/api/posts/:id/like`          | Toggle like                          |
 | GET    | `/api/posts/:id/comments`      | Replies on a post                    |
 | POST   | `/api/posts/:id/comments`      | Reply to a post                      |
 | DELETE | `/api/posts/:id`               | Delete your own post                 |
-| GET    | `/api/requests`                | Legacy incoming/outgoing asks        |
-| POST   | `/api/requests`                | Legacy request to a verified mentor  |
-| PATCH  | `/api/requests/:id`            | Legacy mentor accepts / declines     |
+| GET    | `/api/requests`                | Your incoming/outgoing mentorship asks |
+| POST   | `/api/requests`                | Ask a verified mentor for guidance   |
+| PATCH  | `/api/requests/:id`            | Mentor accepts / declines a request  |
 
 ### Admin console API (`/admin/api`)
 
@@ -345,3 +359,5 @@ and set `TRUST_PROXY=1` only when a trusted proxy is in front.
   pool reconnects on the next request.
 - Full-text search is a case-insensitive `includes` over the expert list, not
   Postgres FTS or a search service.
+- Messaging is a browser-local preview. There is no message API, delivery,
+  read state, or unread count, and clearing site data erases the threads.

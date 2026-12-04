@@ -6,8 +6,11 @@ import {
   GraduationCap,
   Home,
   LayoutGrid,
-  ShoppingBag,
+  Lightbulb,
+  MessageSquare,
+  Newspaper,
   UserRound,
+  UserRoundCheck,
   Users,
 } from 'lucide-react'
 
@@ -29,11 +32,13 @@ export const CATEGORIES = [
     id: 'all',
     label: 'All Posts',
     description: 'Conversations from across the University of Dhaka community.',
+    icon: Newspaper,
     tags: null,
   },
   {
     id: 'campus-life',
     label: 'Campus Life',
+    icon: BookOpen,
     description:
       'Student experiences, campus discussions, academics and recommendations.',
     tags: ['General', 'Study Group', 'Academics', 'Buy & Sell', 'Design'],
@@ -41,6 +46,7 @@ export const CATEGORIES = [
   {
     id: 'internships',
     label: 'Internships',
+    icon: GraduationCap,
     description:
       'Internship openings, experiences, applications and interview stories.',
     tags: ['Internships'],
@@ -48,6 +54,7 @@ export const CATEGORIES = [
   {
     id: 'jobs',
     label: 'Jobs',
+    icon: BriefcaseBusiness,
     description:
       'Full-time and part-time roles, hiring updates and career discussions.',
     tags: ['Jobs', 'Careers'],
@@ -55,6 +62,7 @@ export const CATEGORIES = [
   {
     id: 'events',
     label: 'Events',
+    icon: CalendarDays,
     description:
       'University events, workshops, seminars, competitions and hackathons.',
     tags: ['Events'],
@@ -62,70 +70,30 @@ export const CATEGORIES = [
   {
     id: 'opportunities',
     label: 'Opportunities',
+    icon: Lightbulb,
     description:
       'Research, scholarships, team recruitment, volunteering and projects.',
     tags: ['Research'],
   },
 ]
 
-export const GROUPS = [
-  {
-    tag: 'Study Group',
-    name: 'DU CSE',
-    note: 'Course notes, revision plans and study partners.',
-    icon: BookOpen,
-  },
-  {
-    tag: 'Careers',
-    name: 'DU Career Hub',
-    note: 'CVs, interviews and career conversations.',
-    icon: BriefcaseBusiness,
-  },
-  {
-    tag: 'Research',
-    name: 'DU Research Community',
-    note: 'Papers, supervisors and thesis life.',
-    icon: GraduationCap,
-  },
-  {
-    tag: 'Buy & Sell',
-    name: 'DU Buy & Sell',
-    note: 'Books, gadgets and the campus marketplace.',
-    icon: ShoppingBag,
-  },
-  {
-    tag: 'Academics',
-    name: 'DU Admission & Academics',
-    note: 'Admissions, courses and academic guidance.',
-    icon: GraduationCap,
-  },
-  {
-    tag: 'Events',
-    name: 'DU Events & Clubs',
-    note: 'Seminars, culture nights and club meetups.',
-    icon: CalendarDays,
-  },
-  {
-    tag: 'Internships',
-    name: 'DU Internships',
-    note: 'Summer placements and application tips.',
-    icon: BriefcaseBusiness,
-  },
-  {
-    tag: 'Jobs',
-    name: 'DU Jobs',
-    note: 'Graduate roles and campus hiring.',
-    icon: BriefcaseBusiness,
-  },
-]
-
+// Categories are public: they group every campus post by topic. Groups are
+// private communities with their own membership, so they are intentionally not
+// modelled here — the DB tables exist and a real API will replace this.
 export const MAIN_NAV = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'my-feed', label: 'My Feed', icon: LayoutGrid },
   { id: 'groups', label: 'Groups', icon: Users },
+  { id: 'mentorship', label: 'Mentorship', icon: UserRoundCheck, short: 'Mentors' },
+  { id: 'messages', label: 'Messages', icon: MessageSquare },
   { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
-  { id: 'profile', label: 'My Profile', icon: UserRound },
+  { id: 'profile', label: 'My Profile', icon: UserRound, short: 'Profile' },
 ]
+
+// The bottom tab bar only has room for five; the sidebar keeps the full list.
+export const MOBILE_NAV = MAIN_NAV.filter((item) =>
+  ['home', 'mentorship', 'messages', 'bookmarks', 'profile'].includes(item.id),
+)
 
 const AVATAR_PAIRS = [
   ['#6d28d9', '#4f46e5'],
@@ -208,10 +176,6 @@ export function categoryForTag(tag) {
   return (
     CATEGORIES.find((item) => item.tags?.includes(tag))?.id || 'all'
   )
-}
-
-export function groupPostCount(posts, tag) {
-  return posts.filter((post) => (post.tag || 'General') === tag).length
 }
 
 export function countLabel(count, singular, plural = `${singular}s`) {

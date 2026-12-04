@@ -1,14 +1,16 @@
-import { ArrowRight, SearchX } from 'lucide-react'
+import { ArrowRight, Lock, Plus, SearchX, Users } from 'lucide-react'
+import { CATEGORIES, countLabel } from './shared'
 import EmptyState from './EmptyState'
-import { GROUPS, countLabel, groupPostCount } from './shared'
 
-export default function GroupsView({ posts, term, activeTag, onOpenGroup }) {
+// Groups are private communities (the `groups` / `group_members` tables exist,
+// but no API exposes them yet), so this page deliberately shows no invented
+// membership. Categories are the public way to browse campus posts.
+export default function GroupsView({ term, onOpenCategory }) {
   const needle = term.trim().toLowerCase()
-  const groups = GROUPS.filter((group) =>
-    [group.name, group.note, group.tag]
-      .join(' ')
-      .toLowerCase()
-      .includes(needle),
+  const categories = CATEGORIES.filter(
+    (category) =>
+      category.id !== 'all' &&
+      (!needle || category.label.toLowerCase().includes(needle)),
   )
 
   return (
@@ -21,40 +23,64 @@ export default function GroupsView({ posts, term, activeTag, onOpenGroup }) {
           </p>
           <h1>Groups</h1>
           <p className="page-subtitle">
-            Communities for DU students, alumni and researchers. Open a group
-            to filter the feed.
+            Private spaces for a course, a department or a project team. Join
+            with an invite from the group owner.
           </p>
         </div>
       </section>
 
-      {groups.length === 0 ? (
+      <section className="group-empty-card">
+        <span className="group-empty-icon">
+          <Lock size={18} />
+        </span>
+        <div>
+          <h2>You are not in a group yet</h2>
+          <p>
+            Groups are private, so they are never listed publicly. When an owner
+            adds you, the group and its posts will appear here.
+          </p>
+        </div>
+        <span className="group-empty-actions">
+          <button type="button" className="button button--primary button--sm" disabled>
+            <Plus size={14} /> Create a group
+          </button>
+          <span className="button-note">Invites only for now</span>
+        </span>
+      </section>
+
+      <div className="group-section-head">
+        <h2>
+          <Users size={15} /> Browse by category
+        </h2>
+        <p>Categories are public — every campus post is filed under one.</p>
+      </div>
+
+      {categories.length === 0 ? (
         <EmptyState
           icon={SearchX}
-          title="No groups found"
+          title="No categories found"
           message={`Nothing matches “${term.trim()}”.`}
         />
       ) : (
         <div className="group-grid">
-          {groups.map((group) => {
-            const Icon = group.icon
-            const total = groupPostCount(posts, group.tag)
+          {categories.map((category) => {
+            const Icon = category.icon
             return (
-              <article
-                className={`group-card${activeTag === group.tag ? ' is-active' : ''}`}
-                key={group.tag}
-              >
+              <article className="group-card" key={category.id}>
                 <span className="group-card-icon">
                   <Icon size={18} />
                 </span>
-                <h2>{group.name}</h2>
-                <p>{group.note}</p>
+                <h2>{category.label}</h2>
+                <p>{category.description}</p>
                 <div className="group-card-foot">
-                  <span>{countLabel(total, 'post')}</span>
+                  <span>
+                    {countLabel(category.tags?.length ?? 0, 'topic')}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => onOpenGroup(group.tag)}
+                    onClick={() => onOpenCategory(category.id)}
                   >
-                    View group
+                    Open category
                     <ArrowRight size={14} />
                   </button>
                 </div>

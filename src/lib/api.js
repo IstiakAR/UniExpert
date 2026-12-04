@@ -45,8 +45,6 @@ export const api = {
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 
   stats: () => request('/api/stats'),
-  experts: (query = '') =>
-    request(`/api/experts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   posts: () => request('/api/posts'),
   createPost: (body, tag, media = []) =>
     request('/api/posts', { method: 'POST', body: { body, tag, media } }),
@@ -61,6 +59,9 @@ export const api = {
   myRoleChangeRequest: () => request('/api/role-change-requests/mine'),
   createRoleChangeRequest: (requestedRole, evidence) =>
     request('/api/role-change-requests', { method: 'POST', body: { requestedRole, evidence } }),
+  // Mentorship. Browsing mentors is public; requests need a session.
+  experts: (query = '') =>
+    request(`/api/experts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   requests: () => request('/api/requests'),
   createRequest: (expertId, message) =>
     request('/api/requests', { method: 'POST', body: { expertId, message } }),

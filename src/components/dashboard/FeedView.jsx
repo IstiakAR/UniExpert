@@ -1,8 +1,8 @@
-import { ArrowRight, Clock, Flame, MessageSquare, Trophy } from 'lucide-react'
+import { Clock, Flame, MessageSquare, Trophy } from 'lucide-react'
 import Composer from './Composer'
 import EmptyState from './EmptyState'
 import PostCard from './PostCard'
-import { CATEGORIES, GROUPS, sortPosts } from './shared'
+import { CATEGORIES, sortPosts } from './shared'
 
 const SORTS = [
   { id: 'hot', label: 'Hot', icon: Flame },
@@ -23,14 +23,12 @@ export default function FeedView({
   term,
   view,
   category,
-  groupTag,
   interests = [],
   sort,
   openThreadId,
   bookmarkedIds,
   onSort,
   onCreate,
-  onClearGroup,
   onLike,
   onComment,
   onBookmark,
@@ -39,7 +37,6 @@ export default function FeedView({
   onOpenThreadChange,
 }) {
   const activeCategory = CATEGORIES.find((item) => item.id === category)
-  const group = GROUPS.find((item) => item.tag === groupTag)
   const sortedPosts = sortPosts(posts, sort)
   const visiblePosts = interests.length
     ? sortedPosts
@@ -61,23 +58,19 @@ export default function FeedView({
       .sort((a, b) => b.score - a.score || a.index - b.index)
       .map(({ post }) => post)
     : sortedPosts
-  const composerTag = groupTag || activeCategory?.tags?.[0] || 'General'
+  const composerTag = activeCategory?.tags?.[0] || 'General'
 
   const title =
     view === 'my-feed'
       ? 'My Feed'
-      : group
-        ? group.name
-        : activeCategory?.label || 'All Posts'
+      : activeCategory?.label || 'All Posts'
 
   const subtitle =
     view === 'my-feed'
       ? 'Posts you have shared with the University of Dhaka community.'
       : interests.length
         ? 'Posts about your interests appear first, followed by the rest of campus.'
-      : group
-        ? `${group.note} Showing posts tagged ${group.tag}.`
-        : category === 'all'
+      : category === 'all'
           ? `${greeting()}, ${user.name.split(' ')[0]}. Here is what is happening across campus.`
           : activeCategory?.description
 
@@ -92,16 +85,7 @@ export default function FeedView({
           <h1>{title}</h1>
           <p className="page-subtitle">{subtitle}</p>
         </div>
-        {group && (
-          <button
-            type="button"
-            className="button button--ghost button--sm"
-            onClick={onClearGroup}
-          >
-            All Posts
-            <ArrowRight size={14} />
-          </button>
-        )}
+
       </section>
 
       <Composer

@@ -1,9 +1,9 @@
-import { MAIN_NAV } from './shared'
+import { MOBILE_NAV } from './shared'
 
 export default function MobileNav({ activeView, onView }) {
   return (
     <nav className="mobile-nav" aria-label="Mobile navigation">
-      {MAIN_NAV.map((item) => {
+      {MOBILE_NAV.map((item) => {
         const Icon = item.icon
         return (
           <button
@@ -14,7 +14,7 @@ export default function MobileNav({ activeView, onView }) {
             aria-current={activeView === item.id ? 'page' : undefined}
           >
             <Icon size={18} />
-            <span>{item.label === 'My Profile' ? 'Profile' : item.label}</span>
+            <span>{item.short || item.label}</span>
           </button>
         )
       })}

@@ -1,14 +1,15 @@
 import { LogOut } from 'lucide-react'
-import { GROUPS, MAIN_NAV, groupPostCount } from './shared'
+import { CATEGORIES, MAIN_NAV } from './shared'
 
 export default function LeftSidebar({
   activeView,
   onView,
-  posts,
-  onOpenGroup,
-  onExploreGroups,
+  onCategory,
+  activeCategory,
   onSignOut,
 }) {
+  const categories = CATEGORIES.filter((item) => item.id !== 'all')
+
   return (
     <aside className="left-sidebar" aria-label="Main navigation">
       <nav className="sidebar-nav">
@@ -31,35 +32,30 @@ export default function LeftSidebar({
 
       <section className="sidebar-groups">
         <div className="sidebar-section-head">
-          <h2>Your groups</h2>
+          <h2>Categories</h2>
         </div>
         <div className="sidebar-group-list">
-          {GROUPS.slice(0, 5).map((group) => {
-            const Icon = group.icon
+          {categories.map((category) => {
+            const Icon = category.icon
             return (
               <button
-                key={group.tag}
+                key={category.id}
                 type="button"
-                onClick={() => onOpenGroup(group.tag)}
+                className={
+                  activeView === 'home' && activeCategory === category.id
+                    ? 'is-active'
+                    : undefined
+                }
+                onClick={() => onCategory(category.id)}
               >
                 <span className="sidebar-group-icon">
                   <Icon size={14} />
                 </span>
-                <span className="sidebar-group-name">{group.name}</span>
-                <span className="sidebar-group-count">
-                  {groupPostCount(posts, group.tag)}
-                </span>
+                <span className="sidebar-group-name">{category.label}</span>
               </button>
             )
           })}
         </div>
-        <button
-          type="button"
-          className="sidebar-explore"
-          onClick={onExploreGroups}
-        >
-          Explore all groups
-        </button>
       </section>
 
       <div className="sidebar-foot">

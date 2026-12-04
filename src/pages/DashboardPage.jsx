@@ -6,12 +6,13 @@ import FeedView from '../components/dashboard/FeedView'
 import GroupsView from '../components/dashboard/GroupsView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
+import MentorshipView from '../components/dashboard/MentorshipView'
+import MessengerView from '../components/dashboard/MessengerView'
 import MobileNav from '../components/dashboard/MobileNav'
 import ProfileView from '../components/dashboard/ProfileView'
 import RightSidebar from '../components/dashboard/RightSidebar'
 import {
   CATEGORIES,
-  GROUPS,
   categoryForTag,
   loadBookmarks,
   saveBookmarks,
@@ -31,7 +32,6 @@ export default function DashboardPage({
   const [posts, setPosts] = useState([])
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
-  const [groupTag, setGroupTag] = useState(null)
   const [sort, setSort] = useState('new')
   const [openThreadId, setOpenThreadId] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
@@ -98,35 +98,24 @@ export default function DashboardPage({
     } else if (window.location.hash === '#profile') {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
     }
-    setGroupTag(null)
     setCategory('all')
     setOpenThreadId(null)
   }
 
   function openCategory(next) {
     setCategory(next)
-    setGroupTag(null)
     setView('home')
     setOpenThreadId(null)
   }
 
-  function openGroup(tag) {
-    setGroupTag(tag)
-    setCategory('all')
-    setView('home')
-    setOpenThreadId(null)
-  }
-
+  // A post tag is a topic inside a category, so tags only ever open a category.
   function openTag(tag) {
-    const nextCategory = categoryForTag(tag)
-    if (nextCategory !== 'all') openCategory(nextCategory)
-    else openGroup(tag)
+    openCategory(categoryForTag(tag))
   }
 
   function openPost(post) {
     setView('home')
     setCategory('all')
-    setGroupTag(null)
     setOpenThreadId(post.id)
     window.requestAnimationFrame(() => {
       document
@@ -239,32 +228,34 @@ export default function DashboardPage({
       ? posts.filter((post) => post.author?.id === user.id)
       : posts
   const activeCategory = CATEGORIES.find((item) => item.id === category)
-  const allowedTags = groupTag ? [groupTag] : activeCategory?.tags ?? null
+  const allowedTags = activeCategory?.tags ?? null
   const feedPosts = basePosts.filter(
     (post) =>
       (!allowedTags || allowedTags.includes(post.tag || 'General')) &&
       (!needle ||
-        [post.body, post.author?.name, post.tag, GROUPS.find(
-          (group) => group.tag === (post.tag || 'General'),
-        )?.name]
+        [post.body, post.author?.name, post.tag]
           .filter(Boolean)
           .some((field) => field.toLowerCase().includes(needle))),
   )
 
   const interests = profile.interests || []
   const interestFeedActive =
-    view === 'home' && category === 'all' && !groupTag && interests.length > 0
+    view === 'home' && category === 'all' && interests.length > 0
   const interestFeedPosts = feedPosts
 
   const recentPosts = sortPosts(posts, 'new').slice(0, 4)
   const searchPlaceholder =
     view === 'groups'
-      ? 'Search DU groups'
+      ? 'Search categories'
       : view === 'bookmarks'
         ? 'Search saved posts'
-        : view === 'my-feed' || view === 'profile'
-          ? 'Search your posts'
-          : 'Search posts, groups, events, jobs…'
+        : view === 'mentorship'
+          ? 'Search mentors by name, skill, campus…'
+          : view === 'messages'
+            ? 'Search messages'
+            : view === 'my-feed' || view === 'profile'
+              ? 'Search your posts'
+              : 'Search posts, categories, mentors…'
 
   const postActions = {
     user,
@@ -286,7 +277,7 @@ export default function DashboardPage({
         onQuery={setQuery}
         placeholder={searchPlaceholder}
         activeCategory={
-          view === 'home' && !groupTag ? category : null
+          view === 'home' ? category : null
         }
         onCategory={openCategory}
         onOpenHome={() => {
@@ -300,14 +291,19 @@ export default function DashboardPage({
         onSignOut={onSignOut}
       />
 
-      <div className="dash-shell">
+      <div
+        className={
+          view === 'mentorship' || view === 'messages'
+            ? 'dash-shell dash-shell--wide'
+            : 'dash-shell'
+        }
+      >
         <LeftSidebar
           user={profile}
           activeView={view}
           onView={openView}
-          posts={posts}
-          onOpenGroup={openGroup}
-          onExploreGroups={() => openView('groups')}
+          activeCategory={view === 'home' ? category : null}
+          onCategory={openCategory}
           onSignOut={onSignOut}
         />
 
@@ -325,17 +321,22 @@ export default function DashboardPage({
             </div>
           )}
 
-          {loading ? (
+          {view === 'mentorship' ? (
+            <MentorshipView user={profile} term={query} />
+          ) : view === 'messages' ? (
+            <MessengerView user={profile} term={query} />
+          ) : loading ? (
             <div className="loading-state">
               <span className="spinner" />
               Loading your campus feed…
             </div>
           ) : view === 'groups' ? (
             <GroupsView
-              posts={posts}
               term={query}
-              activeTag={groupTag}
-              onOpenGroup={openGroup}
+              onOpenCategory={(next) => {
+                openCategory(next)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
             />
           ) : view === 'bookmarks' ? (
             <BookmarksView
@@ -367,27 +368,23 @@ export default function DashboardPage({
               term={query}
               view={view}
               category={category}
-              groupTag={groupTag}
               interests={interestFeedActive ? interests : []}
               sort={sort}
               onSort={setSort}
               onCreate={handleCreatePost}
-              onClearGroup={() => {
-                setGroupTag(null)
-                setCategory('all')
-              }}
             />
           )}
         </main>
 
-        <RightSidebar
-          posts={posts}
-          stats={stats}
-          category={view === 'home' && !groupTag ? category : null}
-          onOpenGroup={openGroup}
-          onOpenCategory={openCategory}
-          onOpenPost={openPost}
-        />
+        {view !== 'mentorship' && view !== 'messages' && (
+          <RightSidebar
+            posts={posts}
+            stats={stats}
+            category={view === 'home' ? category : null}
+            onOpenCategory={openCategory}
+            onOpenPost={openPost}
+          />
+        )}
       </div>
 
       <MobileNav activeView={view} onView={openView} user={profile} />

@@ -741,12 +741,6 @@ export default function LoginPage({ onAuthenticated }) {
                 {isJoin ? 'Sign in instead' : 'Join your campus'}
               </button>
             </p>
-            {!isJoin && googleEnabled && (
-              <p className="sso-foot">
-                Your university password is never shared with UniExpert —
-                Google only confirms your identity.
-              </p>
-            )}
           </div>
         </section>
       </main>

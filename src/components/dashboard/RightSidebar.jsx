@@ -2,18 +2,11 @@ import {
   ArrowRight,
   BriefcaseBusiness,
   CalendarDays,
+  LayoutGrid,
   Sparkles,
   TrendingUp,
-  Users,
 } from 'lucide-react'
-import {
-  GROUPS,
-  countLabel,
-  groupPostCount,
-  postParts,
-  timeAgo,
-  trendingScore,
-} from './shared'
+import { CATEGORIES, countLabel, postParts, timeAgo, trendingScore } from './shared'
 
 function RailCard({ icon: Icon, title, action, children }) {
   return (
@@ -45,17 +38,12 @@ export default function RightSidebar({
   posts,
   stats,
   category,
-  onOpenGroup,
   onOpenCategory,
   onOpenPost,
 }) {
   const trending = [...posts]
     .sort((a, b) => trendingScore(b) - trendingScore(a))
     .slice(0, 3)
-
-  const popularGroups = [...GROUPS]
-    .sort((a, b) => groupPostCount(posts, b.tag) - groupPostCount(posts, a.tag))
-    .slice(0, 4)
 
   const newest = (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
   const events = posts.filter((post) => post.tag === 'Events').sort(newest).slice(0, 2)
@@ -109,26 +97,27 @@ export default function RightSidebar({
         )}
       </RailCard>
 
-      <RailCard icon={Users} title="Popular Groups">
+      <RailCard icon={LayoutGrid} title="Browse Categories">
         <div className="rail-group-list">
-          {popularGroups.map((group) => {
-            const Icon = group.icon
+          {CATEGORIES.filter((item) => item.id !== 'all').map((item) => {
+            const Icon = item.icon
+            const total = posts.filter((post) =>
+              (item.tags || []).includes(post.tag || 'General'),
+            ).length
             return (
               <button
                 type="button"
                 className="rail-group"
-                key={group.tag}
-                onClick={() => onOpenGroup(group.tag)}
+                key={item.id}
+                onClick={() => onOpenCategory(item.id)}
               >
                 <span className="rail-group-icon">
                   <Icon size={15} />
                 </span>
                 <span className="rail-group-body">
-                  <strong>{group.name}</strong>
-                  <span>{group.note}</span>
-                  <small>
-                    {countLabel(groupPostCount(posts, group.tag), 'post')}
-                  </small>
+                  <strong>{item.label}</strong>
+                  <span>{item.description}</span>
+                  <small>{countLabel(total, 'post')}</small>
                 </span>
                 <ArrowRight size={14} />
               </button>

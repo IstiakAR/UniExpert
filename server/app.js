@@ -1,6 +1,8 @@
 import express from 'express'
 import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   COOKIE_NAME,
@@ -43,6 +45,52 @@ const PROFILE_RECORD_FIELDS = {
   previousWork: ['organization', 'position', 'duration', 'workLocation'],
   previousPositions: ['institution', 'designation', 'duration'],
   degrees: ['degree', 'institution', 'department', 'graduationYear', 'cgpa', 'thesis'],
+}
+const ROLE_CHANGE_ROLES = new Set(['student', 'alumni', 'faculty'])
+const ROLE_EVIDENCE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
+const POST_MEDIA_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'])
+const POST_MEDIA_EXTENSIONS = new Map([
+  ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'], ['image/gif', 'gif'],
+  ['video/mp4', 'mp4'], ['video/webm', 'webm'], ['video/quicktime', 'mov'],
+])
+const uploadDir = fileURLToPath(new URL('./uploads/', import.meta.url))
+
+function cleanDataUrl(value, allowedMimes, maxLength) {
+  if (typeof value !== 'string' || value.length > maxLength) return null
+  const match = /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value)
+  if (!match || !allowedMimes.has(match[1])) return null
+  return { mimeType: match[1], data: value }
+}
+
+function cleanPostMedia(value) {
+  if (!Array.isArray(value)) return value == null ? [] : null
+  if (value.length > 4) return null
+  const result = []
+  let totalLength = 0
+  for (const item of value) {
+    const file = cleanDataUrl(item?.data, POST_MEDIA_MIMES, 9_000_000)
+    if (!file) return null
+    totalLength += file.data.length
+    if (totalLength > 10_000_000) return null
+    result.push({
+      type: file.mimeType.startsWith('video/') ? 'video' : 'image',
+      mimeType: file.mimeType,
+      name: asString(item?.name).trim().slice(0, 120) || 'Post attachment',
+      data: file.data,
+    })
+  }
+  return result
+}
+
+async function persistPostMedia(media) {
+  if (!media.length) return []
+  await mkdir(uploadDir, { recursive: true })
+  return Promise.all(media.map(async (item) => {
+    const extension = POST_MEDIA_EXTENSIONS.get(item.mimeType)
+    const filename = `${randomUUID()}.${extension}`
+    await writeFile(join(uploadDir, filename), Buffer.from(item.data.split(',')[1], 'base64'), { flag: 'wx' })
+    return { type: item.type, mimeType: item.mimeType, name: item.name, url: `/uploads/${filename}` }
+  }))
 }
 
 function cleanProfileData(value) {
@@ -225,6 +273,7 @@ async function listPosts(viewerId) {
     id: row.id,
     body: row.body,
     tag: row.tag,
+    media: Array.isArray(row.media) ? row.media : [],
     createdAt: row.created_at,
     likes: row.like_count,
     liked: Boolean(row.liked),
@@ -304,8 +353,9 @@ export function createApp() {
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
 
-  app.use(express.json({ limit: '64kb' }))
+  app.use(express.json({ limit: '12mb' }))
   app.use(loadSession)
+  app.use('/uploads', express.static(uploadDir, { index: false, maxAge: '1d', immutable: true }))
 
   const loginLimiter = createRateLimiter({
     name: 'login',
@@ -510,7 +560,7 @@ export function createApp() {
               .map((value) => asString(value).trim())
               .filter(Boolean),
           ),
-        ].slice(0, 12)
+        ].slice(0, 40)
       : []
 
     if (name.length < 2 || name.length > 80) {
@@ -528,6 +578,9 @@ export function createApp() {
     if (!['student', 'alumni', 'faculty'].includes(role) && role !== req.user.role) {
       return fail(res, 400, 'Choose Student, Alumni, or Faculty.')
     }
+    if (role !== req.user.role) {
+      return fail(res, 409, 'Role changes need an appointment letter and admin approval. Submit a role change request instead.')
+    }
     if (JSON.stringify(profileData).length > 45000) {
       return fail(res, 400, 'Your profile details are too large to save.')
     }
@@ -542,6 +595,88 @@ export function createApp() {
       [name, about, headline, department, studyYear, location, interests, role, profileData, req.user.id],
     )
     res.json({ user: privateUser(rows[0]) })
+  }))
+
+  app.get('/api/role-change-requests/mine', requireAuth, route(async (req, res) => {
+    const { rows } = await query(
+      `SELECT id, previous_role AS "current_role", requested_role, evidence_name, status, created_at, reviewed_at
+       FROM role_change_requests WHERE user_id = $1 ORDER BY id DESC LIMIT 1`,
+      [req.user.id],
+    )
+    res.json({ request: rows[0] || null })
+  }))
+
+  app.post('/api/role-change-requests', writeLimiter, requireAuth, route(async (req, res) => {
+    const requestedRole = asString(req.body?.requestedRole).trim()
+    const evidenceName = asString(req.body?.evidence?.name).trim().slice(0, 120)
+    const evidence = cleanDataUrl(req.body?.evidence?.data, ROLE_EVIDENCE_MIMES, 8_500_000)
+    if (!ROLE_CHANGE_ROLES.has(requestedRole) || requestedRole === req.user.role) {
+      return fail(res, 400, 'Choose a different Student, Alumni, or Faculty role.')
+    }
+    if (!evidence || !evidenceName) {
+      return fail(res, 400, 'Attach an appointment letter or supporting PDF/image.')
+    }
+    const { rows } = await query(
+      `INSERT INTO role_change_requests
+         (user_id, previous_role, requested_role, evidence_data, evidence_name, evidence_mime)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id) WHERE status = 'pending' DO NOTHING
+       RETURNING id, previous_role AS "current_role", requested_role, evidence_name, status, created_at, reviewed_at`,
+      [req.user.id, req.user.role, requestedRole, evidence.data, evidenceName, evidence.mimeType],
+    )
+    if (!rows[0]) return fail(res, 409, 'You already have a role change request waiting for review.')
+    res.status(201).json({ request: rows[0] })
+  }))
+
+  app.get('/api/admin/role-change-requests', requireRole('admin'), route(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT requests.id, requests.user_id, requests.previous_role AS "current_role", requests.requested_role,
+              requests.evidence_name, requests.evidence_mime, requests.status, requests.created_at,
+              users.name AS user_name, users.email AS user_email, users.department
+       FROM role_change_requests AS requests
+       JOIN users ON users.id = requests.user_id
+       WHERE requests.status = 'pending' ORDER BY requests.created_at ASC`,
+    )
+    res.json({ requests: rows })
+  }))
+
+  app.get('/api/admin/role-change-requests/:id/evidence', requireRole('admin'), route(async (req, res) => {
+    const id = parseId(req.params.id)
+    if (!id) return fail(res, 400, 'That request id is invalid.')
+    const { rows } = await query(
+      'SELECT evidence_data, evidence_name, evidence_mime FROM role_change_requests WHERE id = $1',
+      [id],
+    )
+    if (!rows[0]) return fail(res, 404, 'That document is no longer available.')
+    const { evidence_data: data, evidence_name: name, evidence_mime: mime } = rows[0]
+    const base64 = data.split(',')[1] || ''
+    res.setHeader('Content-Type', mime)
+    res.setHeader('Content-Disposition', `${mime === 'application/pdf' ? 'attachment' : 'inline'}; filename="${name.replace(/["\\\r\n]/g, '_')}"`)
+    res.send(Buffer.from(base64, 'base64'))
+  }))
+
+  app.patch('/api/admin/role-change-requests/:id', requireRole('admin'), route(async (req, res) => {
+    const id = parseId(req.params.id)
+    const decision = asString(req.body?.decision).trim()
+    if (!id || !['approved', 'rejected'].includes(decision)) {
+      return fail(res, 400, 'Choose approve or reject for a valid request.')
+    }
+    const result = await transaction(async (client) => {
+      const locked = await client.query('SELECT * FROM role_change_requests WHERE id = $1 FOR UPDATE', [id])
+      const roleRequest = locked.rows[0]
+      if (!roleRequest || roleRequest.status !== 'pending') return null
+      if (decision === 'approved') {
+        await client.query('UPDATE users SET role = $1, updated_at = now() WHERE id = $2', [roleRequest.requested_role, roleRequest.user_id])
+      }
+      const updated = await client.query(
+        `UPDATE role_change_requests SET status = $1, reviewed_by = $2, reviewed_at = now()
+         WHERE id = $3 RETURNING id, user_id, previous_role AS "current_role", requested_role, status, reviewed_at`,
+        [decision, req.user.id, id],
+      )
+      return updated.rows[0]
+    })
+    if (!result) return fail(res, 409, 'That request has already been reviewed.')
+    res.json({ request: result })
   }))
 
   // ---------- Stats ----------
@@ -615,15 +750,19 @@ export function createApp() {
     const body = asString(req.body?.body).trim()
     const tag =
       asString(req.body?.tag).trim().slice(0, 24) || 'General'
+    const media = cleanPostMedia(req.body?.media || [])
 
-    if (body.length < 3) return fail(res, 400, 'Write something first.')
+    if (media === null) return fail(res, 400, 'Keep post attachments under 10 MB total and attach up to four files.')
+    if (body.length < 3 && media.length === 0) return fail(res, 400, 'Write a caption or add an attachment.')
     if (body.length > 600) {
       return fail(res, 400, 'Keep posts under 600 characters.')
     }
 
+    const storedMedia = await persistPostMedia(media)
+
     await query(
-      'INSERT INTO posts (author_id, body, tag) VALUES ($1, $2, $3)',
-      [req.user.id, body, tag],
+      'INSERT INTO posts (author_id, body, tag, media) VALUES ($1, $2, $3, $4)',
+      [req.user.id, body, tag, JSON.stringify(storedMedia)],
     )
     res.status(201).json({ posts: await listPosts(req.user.id) })
   }))
@@ -632,16 +771,16 @@ export function createApp() {
     const postId = parseId(req.params.id)
     const body = asString(req.body?.body).trim()
     if (!postId) return fail(res, 400, 'That post id is invalid.')
-    if (body.length < 3) return fail(res, 400, 'Write at least 3 characters.')
     if (body.length > 600) return fail(res, 400, 'Keep posts under 600 characters.')
     const { rows } = await query(
-      'SELECT author_id FROM posts WHERE id = $1 AND deleted_at IS NULL',
+      'SELECT author_id, media FROM posts WHERE id = $1 AND deleted_at IS NULL',
       [postId],
     )
     if (!rows[0]) return fail(res, 404, 'That post no longer exists.')
     if (rows[0].author_id !== req.user.id && req.user.role !== 'admin') {
       return fail(res, 403, 'You can only edit your own posts.')
     }
+    if (body.length < 3 && !rows[0].media?.length) return fail(res, 400, 'Write at least 3 characters.')
     await query('UPDATE posts SET body = $1, updated_at = now() WHERE id = $2', [body, postId])
     res.json({ posts: await listPosts(req.user.id) })
   }))

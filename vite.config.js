@@ -9,6 +9,7 @@ export default defineConfig({  plugins: [react(),
   server: {
     proxy: {
       '/api': 'http://localhost:4000',
+      '/uploads': 'http://localhost:4000',
     },
     // Running the API and Vite together: `npm run dev:all`
   },

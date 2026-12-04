@@ -3,7 +3,6 @@ import {
   BadgeCheck,
   BriefcaseBusiness,
   Camera,
-  Check,
   Copy,
   Eye,
   EyeOff,
@@ -14,6 +13,7 @@ import {
   MessageSquare,
   Pencil,
   Plus,
+  Search,
   Share2,
   Trash2,
   ThumbsUp,
@@ -245,6 +245,8 @@ export default function ProfileView({
   onOpenTag,
   onOpenThreadChange,
   onSaveProfile,
+  onRequestRoleChange,
+  roleChangeRequest,
   onShareProfile,
   onCreate,
   onEditPost,
@@ -259,6 +261,11 @@ export default function ProfileView({
   const [activityTab, setActivityTab] = useState('all')
   const [editingPostId, setEditingPostId] = useState(null)
   const [editingPostBody, setEditingPostBody] = useState('')
+  const [interestSearch, setInterestSearch] = useState('')
+  const [requestedRole, setRequestedRole] = useState(user.role === 'student' ? 'alumni' : 'student')
+  const [evidenceFile, setEvidenceFile] = useState(null)
+  const [roleRequestBusy, setRoleRequestBusy] = useState(false)
+  const [roleRequestError, setRoleRequestError] = useState('')
   const profilePhotoRef = useRef(null)
   const coverPhotoRef = useRef(null)
   const [form, setForm] = useState(() => ({
@@ -270,7 +277,6 @@ export default function ProfileView({
     studyYear: user.studyYear || '',
     location: user.location || '',
     interests: user.interests || [],
-    registrationNumber: user.registrationNumber || '',
     profileData: user.profileData || {},
   }))
   const matchingPosts = posts.filter(
@@ -326,7 +332,6 @@ export default function ProfileView({
       studyYear: user.studyYear || '',
       location: user.location || '',
       interests: user.interests || [],
-      registrationNumber: user.registrationNumber || '',
       profileData: user.profileData || {},
     })
     setSaveError('')
@@ -339,7 +344,6 @@ export default function ProfileView({
     setSaveError('')
     try {
       await onSaveProfile({
-        role: form.role,
         name: form.name,
         headline: form.headline,
         about: form.about,
@@ -354,6 +358,26 @@ export default function ProfileView({
       setSaveError(error.message || 'Could not save your profile.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function submitRoleChangeRequest() {
+    if (!evidenceFile || roleRequestBusy || roleChangeRequest?.status === 'pending') return
+    setRoleRequestBusy(true)
+    setRoleRequestError('')
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(new Error('Could not read that document.'))
+        reader.readAsDataURL(evidenceFile)
+      })
+      await onRequestRoleChange(requestedRole, { name: evidenceFile.name, data })
+      setEvidenceFile(null)
+    } catch (error) {
+      setRoleRequestError(error.message || 'Could not send your role change request.')
+    } finally {
+      setRoleRequestBusy(false)
     }
   }
 
@@ -474,7 +498,6 @@ export default function ProfileView({
             <p>{user.headline || 'Add a short headline about you.'}</p>
             <div className="profile-meta">
               {profileData.emailVisible && <span>{user.email}</span>}
-              {profileData.registrationNumberVisible && user.registrationNumber && <span>Reg. {user.registrationNumber}</span>}
               <span>Joined {joined(user.joinedAt)}</span>
             </div>
           </div>
@@ -501,15 +524,6 @@ export default function ProfileView({
       </section>
       {photoError && <p className="inline-error" role="alert">{photoError}</p>}
 
-      <section className="profile-section profile-completion">
-        <div className="profile-completion-copy">
-          <div><strong>Profile completion</strong><span>{completion}%</span></div>
-          <p>Complete your profile to help your campus community know you.</p>
-        </div>
-        <div className="profile-progress"><span style={{ width: `${completion}%` }} /></div>
-        {completion < 100 && <button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Complete profile →</button>}
-      </section>
-
       {editing ? (
         <form className="profile-section profile-edit-form" onSubmit={saveProfile}>
           <div className="profile-section-head">
@@ -521,16 +535,7 @@ export default function ProfileView({
               Full name
               <input name="name" value={form.name} onChange={updateField} maxLength={80} required />
             </label>
-            {ROLE_LABELS[form.role] && (
-              <label>
-                User role
-                <select value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value }))}>
-                  <option value="student">Student</option>
-                  <option value="alumni">Alumni</option>
-                  <option value="faculty">Faculty</option>
-                </select>
-              </label>
-            )}
+            <label>Current role<input value={roleLabel} readOnly /></label>
             <label>
               Short headline
               <input name="headline" value={form.headline} onChange={updateField} maxLength={160} placeholder="Your headline" />
@@ -570,6 +575,40 @@ export default function ProfileView({
               </select>
             </label>
           </div>
+          <section className="profile-edit-subsection role-change-request-box">
+            <div className="profile-section-head">
+              <h3>Request a role change</h3>
+              <span>An admin reviews your request before your role changes.</span>
+            </div>
+            {roleChangeRequest?.status === 'pending' ? (
+              <p className="role-request-status">Your request to become {ROLE_LABELS[roleChangeRequest.requested_role] || roleChangeRequest.requested_role} is waiting for admin review.</p>
+            ) : (
+              <div className="role-request-controls">
+                <label>New role
+                  <select value={requestedRole} onChange={(event) => setRequestedRole(event.target.value)}>
+                    {['student', 'alumni', 'faculty'].filter((role) => role !== user.role).map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+                  </select>
+                </label>
+                <label>Appointment letter or supporting document (PDF or image)
+                  <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => {
+                    const file = event.target.files?.[0] || null
+                    if (file && file.size > 6 * 1024 * 1024) {
+                      setEvidenceFile(null)
+                      setRoleRequestError('Keep the supporting document under 6 MB.')
+                    } else {
+                      setEvidenceFile(file)
+                      setRoleRequestError('')
+                    }
+                  }} />
+                </label>
+                <button type="button" className="button button--ghost button--sm" disabled={!evidenceFile || roleRequestBusy} onClick={submitRoleChangeRequest}>
+                  {roleRequestBusy ? 'Sending request…' : 'Send for admin approval'}
+                </button>
+              </div>
+            )}
+            {roleChangeRequest && roleChangeRequest.status !== 'pending' && <p className="role-request-status">Your last request was {roleChangeRequest.status}. You can send another request with updated supporting documents.</p>}
+            {roleRequestError && <p className="inline-error" role="alert">{roleRequestError}</p>}
+          </section>
           <label>
             About
             <textarea
@@ -639,8 +678,9 @@ export default function ProfileView({
           ))}
           <section className="profile-edit-subsection">
             <div className="profile-section-head"><h3>Interests</h3><span>{form.interests.length} selected</span></div>
+            <label className="profile-interest-search"><Search size={15} /><input type="search" value={interestSearch} onChange={(event) => setInterestSearch(event.target.value)} placeholder="Search interests" aria-label="Search interests" /></label>
             <div className="profile-interest-groups">
-              {Object.entries(INTEREST_GROUPS).map(([group, items]) => (
+              {Object.entries(INTEREST_GROUPS).map(([group, items]) => [group, items.filter((interest) => interest.toLowerCase().includes(interestSearch.trim().toLowerCase()))]).filter(([, items]) => items.length).map(([group, items]) => (
                 <fieldset key={group}>
                   <legend>{group}</legend>
                   <div className="profile-interest-options">
@@ -654,6 +694,7 @@ export default function ProfileView({
                 </fieldset>
               ))}
             </div>
+            {interestSearch.trim() && !Object.values(INTEREST_GROUPS).flat().some((interest) => interest.toLowerCase().includes(interestSearch.trim().toLowerCase())) && <p className="profile-field-hint">No interests match that search.</p>}
           </section>
           <section className="profile-edit-subsection">
             <div className="profile-section-head"><h3>Skills</h3></div>
@@ -669,7 +710,6 @@ export default function ProfileView({
               ['emailVisible', 'Show email'],
               ['phoneVisible', 'Show phone'],
               ['dateOfBirthVisible', 'Show date of birth'],
-              ['registrationNumberVisible', 'Show registration number'],
             ].map(([key, label]) => (
               <label className="profile-privacy-option" key={key}>
                 <input type="checkbox" checked={Boolean(form.profileData[key])} onChange={(event) => updateProfileData(key, event.target.checked)} />
@@ -689,105 +729,67 @@ export default function ProfileView({
           </div>
         </form>
       ) : (
-        <section className="profile-section profile-details">
-          <div className="profile-section-head"><h2>Basic information</h2></div>
-          <div className="profile-detail-list">
-            <span>
-              <GraduationCap size={15} />
-              {user.campus || 'University of Dhaka'}
-            </span>
-            {user.department && <span><GraduationCap size={15} />{user.department}{user.studyYear ? ` · ${user.studyYear}` : ''}</span>}
-            {user.location && (
-              <span><MapPin size={15} />{user.location}</span>
-            )}
-            <span>
-              <BriefcaseBusiness size={15} />
-              {roleLabel}
-            </span>
-            {profileData.currentStatus && <span>{profileData.currentStatus}</span>}
-            {profileData.gender && <span>{profileData.gender}</span>}
-            {profileData.emailVisible && <span>{user.email}</span>}
-            {profileData.phoneVisible && profileData.phone && <span>{profileData.phone}</span>}
-            {profileData.dateOfBirthVisible && profileData.dateOfBirth && <span>Born {profileData.dateOfBirth}</span>}
-            {profileData.registrationNumberVisible && user.registrationNumber && <span>Reg. {user.registrationNumber}</span>}
-          </div>
-        </section>
+        null
       )}
 
-      <section className="profile-section">
-        <div className="profile-section-head"><h2>About Me</h2><button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button></div>
-        <p className="profile-about">{user.about || 'Add a short introduction about your interests, work, and goals.'}</p>
+      {!editing && <>
+      <section className="profile-section profile-detail-strip">
+        <div><span className="profile-strip-icon"><BriefcaseBusiness size={14} /></span><small>Current status</small><strong>{profileData.currentStatus || roleLabel}</strong></div>
+        <div><span className="profile-strip-icon"><GraduationCap size={14} /></span><small>{user.role === 'alumni' ? 'Study background' : 'Department'}</small><strong>{user.department || 'University of Dhaka'}{user.studyYear ? ` · ${user.studyYear}` : ''}</strong></div>
+        {profileData.gender && <div><span className="profile-strip-icon"><BadgeCheck size={14} /></span><small>Gender</small><strong>{profileData.gender}</strong></div>}
+        {user.location && <div><span className="profile-strip-icon"><MapPin size={14} /></span><small>Live in</small><strong>{user.location}</strong></div>}
+        {profileData.currentOrganization && <div><span className="profile-strip-icon"><BriefcaseBusiness size={14} /></span><small>Works at</small><strong>{profileData.currentOrganization}</strong></div>}
+        {profileData.experience && <div><span className="profile-strip-icon"><BadgeCheck size={14} /></span><small>Experience</small><strong>{profileData.experience}</strong></div>}
       </section>
 
-      <section className="profile-section profile-current-role">
-        <div className="profile-section-head">
-          <h2>{user.role === 'student' ? 'Current Education' : user.role === 'alumni' ? 'Current Work' : 'Current Academic Position'}</h2>
-          <span className="profile-current-pill">Current</span>
-          <button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button>
-        </div>
-        <div className="profile-role-summary">
-          {user.role === 'student' && <strong>{profileData.degreeProgram || user.department || 'Add your degree / program'}</strong>}
-          {user.role === 'alumni' && <strong>{profileData.currentDesignation || 'Add your current designation'}{profileData.currentOrganization ? ` · ${profileData.currentOrganization}` : ''}</strong>}
-          {user.role === 'faculty' && <strong>{profileData.designation || 'Add your academic designation'}{profileData.facultyDepartment || user.department ? ` · ${profileData.facultyDepartment || user.department}` : ''}</strong>}
-          <div className="profile-role-facts">
-            {ROLE_FIELDS[user.role]?.map(([key, label]) => profileData[key] ? (
-              <span key={key}><small>{label}</small>{profileData[key]}</span>
-            ) : null)}
-          </div>
-          {!ROLE_FIELDS[user.role]?.some(([key]) => profileData[key]) && (
-            <p className="profile-field-hint">Add current {user.role === 'student' ? 'study' : user.role === 'alumni' ? 'work' : 'academic'} information to complete your profile.</p>
-          )}
-        </div>
+      <section className="profile-section profile-interests-card">
+        <div className="profile-section-head"><h2>Interests</h2><button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button></div>
+        {user.interests?.length ? (
+          <div className="interest-chips">{user.interests.map((interest) => <span className="interest-chip" key={interest}>{interest}</span>)}</div>
+        ) : <p className="profile-field-hint">Select interests to personalize your home feed.</p>}
       </section>
 
-      {HISTORY_SECTIONS[user.role]?.map((section) => (
-        <HistoryList
-          key={section.key}
-          section={section}
-          records={profileData[section.key] || []}
-          expanded={Boolean(historyOpen[section.key])}
-          onToggle={() => setHistoryOpen((current) => ({ ...current, [section.key]: !current[section.key] }))}
-        />
-      ))}
+      <div className="profile-dashboard-grid">
+        <aside className="profile-dashboard-left">
+          <section className="profile-section">
+            <div className="profile-section-head"><h2>About Me</h2><button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button></div>
+            <p className="profile-about">{user.about || 'Add a short introduction about your interests, work, and goals.'}</p>
+            <div className="profile-about-details">
+              {profileData.emailVisible && <span><MessageSquare size={13} />{user.email}</span>}
+              {user.department && <span><GraduationCap size={13} />{user.department}</span>}
+              {user.studyYear && <span><GraduationCap size={13} />Session {user.studyYear}</span>}
+              {user.location && <span><MapPin size={13} />{user.location}</span>}
+            </div>
+          </section>
+          <section className="profile-section profile-current-role">
+            <div className="profile-section-head">
+              <h2>{user.role === 'student' ? 'Current Education' : user.role === 'alumni' ? 'Current Work' : 'Current Academic Position'}</h2>
+              <button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button>
+            </div>
+            <div className="profile-role-summary">
+              {user.role === 'student' && <strong>{profileData.degreeProgram || user.department || 'Add your degree / program'}</strong>}
+              {user.role === 'alumni' && <strong>{profileData.currentDesignation || 'Add your current designation'}{profileData.currentOrganization ? ` · ${profileData.currentOrganization}` : ''}</strong>}
+              {user.role === 'faculty' && <strong>{profileData.designation || 'Add your academic designation'}{profileData.facultyDepartment || user.department ? ` · ${profileData.facultyDepartment || user.department}` : ''}</strong>}
+              <div className="profile-role-facts">
+                {ROLE_FIELDS[user.role]?.map(([key, label]) => profileData[key] ? <span key={key}><small>{label}</small>{profileData[key]}</span> : null)}
+              </div>
+              {!ROLE_FIELDS[user.role]?.some(([key]) => profileData[key]) && <p className="profile-field-hint">Add current {user.role === 'student' ? 'study' : user.role === 'alumni' ? 'work' : 'academic'} information to complete your profile.</p>}
+            </div>
+          </section>
+          {HISTORY_SECTIONS[user.role]?.map((section) => (
+            <HistoryList key={section.key} section={section} records={profileData[section.key] || []} expanded={Boolean(historyOpen[section.key])} onToggle={() => setHistoryOpen((current) => ({ ...current, [section.key]: !current[section.key] }))} />
+          ))}
+          <section className="profile-section profile-quick-stats">
+            <div className="profile-section-head"><h2>Quick Stats</h2></div>
+            <div className="profile-stats">
+              <div><strong>{mine.length}</strong><span>Posts</span></div>
+              <div><strong>{upvotes}</strong><span>Upvotes</span></div>
+              <div><strong>{replies}</strong><span>Replies</span></div>
+            </div>
+          </section>
+        </aside>
 
-      <section className="profile-section profile-skills-section">
-        <div className="profile-section-head"><h2>Skills & Interests</h2><button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button></div>
-        <div className="profile-skill-groups">
-          {SKILL_FIELDS.map(([key, label]) => {
-            const skills = (profileData[key] || '').split(',').map((item) => item.trim()).filter(Boolean)
-            return skills.length ? (
-              <div key={key}><h3>{label}</h3><div className="interest-chips">{skills.map((skill) => <span className="interest-chip" key={skill}>{skill}</span>)}</div></div>
-            ) : null
-          })}
-          <div>
-            <h3>Interests</h3>
-            {user.interests?.length ? (
-              <div className="interest-chips">{user.interests.map((interest) => <span className="interest-chip" key={interest}>{interest}</span>)}</div>
-            ) : <p className="profile-field-hint">Select interests to personalize your home feed.</p>}
-          </div>
-        </div>
-      </section>
-
-      <div className="profile-stats">
-        <div>
-          <strong>{mine.length}</strong>
-          <span>Posts</span>
-        </div>
-        <div>
-          <strong>{upvotes}</strong>
-          <span>Upvotes received</span>
-        </div>
-        <div>
-          <strong>{replies}</strong>
-          <span>Replies</span>
-        </div>
-        <div>
-          <strong>{bookmarkedIds.length}</strong>
-          <span>Bookmarks</span>
-        </div>
-      </div>
-
-      <section className="profile-activity-section">
+        <section className="profile-activity-section">
         <div className="feed-toolbar profile-activity-toolbar">
           <span className="feed-count">Personal Activity<strong>{activityPosts.length}</strong></span>
           <div className="profile-post-tabs" role="tablist" aria-label="Profile posts">
@@ -828,7 +830,7 @@ export default function ProfileView({
                 {editingPostId === post.id ? (
                   <form className="profile-post-editor" onSubmit={saveEditedPost}>
                     <textarea value={editingPostBody} onChange={(event) => setEditingPostBody(event.target.value)} maxLength={600} rows={4} />
-                    <div><span>{editingPostBody.length}/600</span><button className="button button--primary button--sm" type="submit" disabled={editingPostBody.trim().length < 3}>Save post</button></div>
+                    <div><span>{editingPostBody.length}/600</span><button className="button button--primary button--sm" type="submit" disabled={editingPostBody.trim().length < 3 && !post.media?.length}>Save post</button></div>
                   </form>
                 ) : (
                   <PostCard
@@ -848,7 +850,30 @@ export default function ProfileView({
             ))}
           </div>
         )}
-      </section>
+        </section>
+
+        <aside className="profile-dashboard-right">
+          <section className="profile-section profile-completion">
+            <div className="profile-completion-copy">
+              <div><strong>Profile completion</strong><span>{completion}%</span></div>
+              <p>Almost there! Add your experience and skills to complete your profile.</p>
+            </div>
+            <div className="profile-progress"><span style={{ width: `${completion}%` }} /></div>
+            {completion < 100 && <button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Complete profile →</button>}
+          </section>
+          <section className="profile-section profile-skills-section">
+            <div className="profile-section-head"><h2>Skills & Domains</h2><button type="button" className="profile-link-button" onClick={() => setEditing(true)}>Edit</button></div>
+            <div className="profile-skill-groups">
+              {SKILL_FIELDS.map(([key, label]) => {
+                const skills = (profileData[key] || '').split(',').map((item) => item.trim()).filter(Boolean)
+                return skills.length ? <div key={key}><h3>{label}</h3><div className="interest-chips">{skills.map((skill) => <span className="interest-chip" key={skill}>{skill}</span>)}</div></div> : null
+              })}
+              {!SKILL_FIELDS.some(([key]) => profileData[key]) && <p className="profile-field-hint">Add your skills and areas of expertise.</p>}
+            </div>
+          </section>
+        </aside>
+      </div>
+      </>}
 
       <p className="profile-note">
         <ThumbsUp size={13} />

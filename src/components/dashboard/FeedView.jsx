@@ -40,7 +40,27 @@ export default function FeedView({
 }) {
   const activeCategory = CATEGORIES.find((item) => item.id === category)
   const group = GROUPS.find((item) => item.tag === groupTag)
-  const visiblePosts = sortPosts(posts, sort)
+  const sortedPosts = sortPosts(posts, sort)
+  const visiblePosts = interests.length
+    ? sortedPosts
+      .map((post, index) => {
+        const text = `${post.tag || ''} ${post.body || ''}`.toLowerCase()
+        const score = interests.reduce((total, interest) => {
+          const subject = interest.toLowerCase()
+          const aliases = {
+            'artificial intelligence': ['artificial intelligence', 'ai'],
+            'machine learning': ['machine learning', 'ml'],
+            'uavs': ['uav', 'drone'],
+            'networking & systems': ['networking', 'systems'],
+            'generative ai': ['generative ai', 'gen ai', 'llm'],
+          }[subject] || [subject]
+          return total + (aliases.some((alias) => text.includes(alias)) ? 1 : 0)
+        }, 0)
+        return { post, index, score }
+      })
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .map(({ post }) => post)
+    : sortedPosts
   const composerTag = groupTag || activeCategory?.tags?.[0] || 'General'
 
   const title =
@@ -54,7 +74,7 @@ export default function FeedView({
     view === 'my-feed'
       ? 'Posts you have shared with the University of Dhaka community.'
       : interests.length
-        ? `Recent posts about ${interests.join(', ')}.`
+        ? 'Posts about your interests appear first, followed by the rest of campus.'
       : group
         ? `${group.note} Showing posts tagged ${group.tag}.`
         : category === 'all'

@@ -61,8 +61,16 @@ export default function PostCard({
 
       <div className="post-copy">
         {title && <h3>{title}</h3>}
-        <p>{body}</p>
+        {body && <p>{body}</p>}
       </div>
+
+      {post.media?.length > 0 && <div className={`post-media-grid${post.media.length === 1 ? ' is-single' : ''}`}>
+        {post.media.map((item, index) => item.type === 'video' ? (
+          <video key={`${item.name}-${index}`} src={item.url || item.data} controls preload="metadata" aria-label={item.name || 'Post video'} />
+        ) : (
+          <img key={`${item.name}-${index}`} src={item.url || item.data} alt={item.name || 'Post image'} loading="lazy" />
+        ))}
+      </div>}
 
       <footer className="post-actions">
         <button

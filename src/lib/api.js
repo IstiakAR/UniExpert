@@ -46,8 +46,8 @@ export const api = {
   experts: (query = '') =>
     request(`/api/experts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   posts: () => request('/api/posts'),
-  createPost: (body, tag) =>
-    request('/api/posts', { method: 'POST', body: { body, tag } }),
+  createPost: (body, tag, media = []) =>
+    request('/api/posts', { method: 'POST', body: { body, tag, media } }),
   editPost: (id, body) =>
     request(`/api/posts/${id}`, { method: 'PUT', body: { body } }),
   likePost: (id) => request(`/api/posts/${id}/like`, { method: 'POST' }),
@@ -55,6 +55,13 @@ export const api = {
   createComment: (id, body) =>
     request(`/api/posts/${id}/comments`, { method: 'POST', body: { body } }),
   deletePost: (id) => request(`/api/posts/${id}`, { method: 'DELETE' }),
+
+  myRoleChangeRequest: () => request('/api/role-change-requests/mine'),
+  createRoleChangeRequest: (requestedRole, evidence) =>
+    request('/api/role-change-requests', { method: 'POST', body: { requestedRole, evidence } }),
+  adminRoleChangeRequests: () => request('/api/admin/role-change-requests'),
+  reviewRoleChangeRequest: (id, decision) =>
+    request(`/api/admin/role-change-requests/${id}`, { method: 'PATCH', body: { decision } }),
 
   requests: () => request('/api/requests'),
   createRequest: (expertId, message) =>

@@ -3,6 +3,7 @@ import { RefreshCw, X } from 'lucide-react'
 import { api } from '../lib/api'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
+import AdminRoleRequestsView from '../components/dashboard/AdminRoleRequestsView'
 import GroupsView from '../components/dashboard/GroupsView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
@@ -34,6 +35,7 @@ export default function DashboardPage({ user, onSignOut }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const [roleChangeRequest, setRoleChangeRequest] = useState(null)
 
   useEffect(() => {
     let alive = true
@@ -53,6 +55,15 @@ export default function DashboardPage({ user, onSignOut }) {
       alive = false
     }
   }, [reloadKey])
+
+  useEffect(() => {
+    if (view !== 'profile') return undefined
+    let alive = true
+    api.myRoleChangeRequest()
+      .then((data) => { if (alive) setRoleChangeRequest(data.request) })
+      .catch(() => { if (alive) setRoleChangeRequest(null) })
+    return () => { alive = false }
+  }, [view, profile.id])
 
   function reload() {
     setLoading(true)
@@ -114,8 +125,8 @@ export default function DashboardPage({ user, onSignOut }) {
     })
   }
 
-  async function handleCreatePost(body, tag) {
-    const data = await api.createPost(body, tag)
+  async function handleCreatePost(body, tag, media = []) {
+    const data = await api.createPost(body, tag, media)
     setPosts(data.posts)
     setNotice('Your post is live in the University of Dhaka feed.')
   }
@@ -129,6 +140,12 @@ export default function DashboardPage({ user, onSignOut }) {
       setNotice(err.message)
       throw err
     }
+  }
+
+  async function handleRoleChangeRequest(requestedRole, evidence) {
+    const data = await api.createRoleChangeRequest(requestedRole, evidence)
+    setRoleChangeRequest(data.request)
+    setNotice('Your role change request was sent to the admin for review.')
   }
 
   async function handleEditPost(id, body) {
@@ -227,12 +244,7 @@ export default function DashboardPage({ user, onSignOut }) {
   const interests = profile.interests || []
   const interestFeedActive =
     view === 'home' && category === 'all' && !groupTag && interests.length > 0
-  const interestFeedPosts = interestFeedActive
-    ? feedPosts.filter((post) => {
-        const searchable = `${post.tag || 'General'} ${post.body}`.toLowerCase()
-        return interests.some((interest) => searchable.includes(interest.toLowerCase()))
-      })
-    : feedPosts
+  const interestFeedPosts = feedPosts
 
   const recentPosts = sortPosts(posts, 'new').slice(0, 4)
   const searchPlaceholder =
@@ -241,7 +253,9 @@ export default function DashboardPage({ user, onSignOut }) {
       : view === 'bookmarks'
         ? 'Search saved posts'
         : view === 'my-feed' || view === 'profile'
-          ? 'Search your posts'
+        ? 'Search your posts'
+        : view === 'role-requests'
+          ? 'Search role requests'
           : 'Search posts, groups, events, jobs…'
 
   const postActions = {
@@ -280,6 +294,7 @@ export default function DashboardPage({ user, onSignOut }) {
 
       <div className="dash-shell">
         <LeftSidebar
+          user={profile}
           activeView={view}
           onView={openView}
           posts={posts}
@@ -307,6 +322,8 @@ export default function DashboardPage({ user, onSignOut }) {
               <span className="spinner" />
               Loading your campus feed…
             </div>
+          ) : view === 'role-requests' && profile.role === 'admin' ? (
+            <AdminRoleRequestsView onNotice={setNotice} />
           ) : view === 'groups' ? (
             <GroupsView
               posts={posts}
@@ -328,6 +345,8 @@ export default function DashboardPage({ user, onSignOut }) {
               posts={posts}
               term={query}
               onSaveProfile={handleSaveProfile}
+              onRequestRoleChange={handleRoleChangeRequest}
+              roleChangeRequest={roleChangeRequest}
               onShareProfile={handleShareProfile}
               onCreate={handleCreatePost}
               onEditPost={handleEditPost}
@@ -364,7 +383,7 @@ export default function DashboardPage({ user, onSignOut }) {
         />
       </div>
 
-      <MobileNav activeView={view} onView={openView} />
+      <MobileNav activeView={view} onView={openView} user={profile} />
 
       {notice && (
         <div className="toast" role="status">

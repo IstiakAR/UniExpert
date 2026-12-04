@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
-  Backpack,
   Check,
+  ChevronDown,
   Eye,
   EyeOff,
   GraduationCap,
+  Hash,
   KeyRound,
   Mail,
   User,
@@ -13,11 +14,6 @@ import {
 import CampusIllustration from '../components/CampusIllustration'
 import { api } from '../lib/api'
 import './LoginPage.css'
-
-function isDuEmail(value) {
-  if (!value.includes('@')) return false
-  return value.split('@')[1]?.toLowerCase().trim() === 'du.ac.bd'
-}
 
 // Gmail mark used for the University of Dhaka Google Workspace sign-in.
 function GmailIcon({ size = 18 }) {
@@ -48,19 +44,241 @@ const PROOF_AVATARS = [
   { initials: 'TW', background: 'linear-gradient(135deg, #ec4899, #8b5cf6)' },
 ]
 
+const DEPARTMENTS = ['CSE', 'Pharmacy', 'Law', 'Finance', 'Math']
+const REGISTRATION_ROLES = [
+  { value: 'student', label: 'Student' },
+  { value: 'faculty', label: 'Faculty' },
+  { value: 'alumni', label: 'Alumni' },
+]
+const CURRENT_SESSION_YEAR = new Date().getFullYear()
+const ACADEMIC_SESSIONS = Array.from(
+  { length: CURRENT_SESSION_YEAR - 1921 + 1 },
+  (_, index) => {
+    const year = 1921 + index
+    return `${year}-${String((year + 1) % 100).padStart(2, '0')}`
+  },
+)
+const joinDropdownMenuStyle = {
+  marginTop: '0.35rem',
+  padding: '0.45rem',
+  border: '1px solid #d5cee3',
+  borderRadius: '0.85rem',
+  background: '#fff',
+  boxShadow: '0 8px 22px rgba(20, 12, 34, 0.18)',
+}
+const joinSearchStyle = {
+  width: '100%',
+  padding: '0.7rem 2.6rem 0.7rem 0.95rem',
+  border: '1px solid #d5cee3',
+  borderRadius: '0.85rem',
+  font: 'inherit',
+  fontSize: '0.9rem',
+  fontWeight: 500,
+  color: '#241a35',
+  background: '#fff',
+  outline: 'none',
+}
+
+function SearchableDropdown({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+  required = false,
+}) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const containerRef = useRef(null)
+  const searchRef = useRef(null)
+  const normalizedOptions = options.map((option) =>
+    typeof option === 'string'
+      ? { value: option, label: option }
+      : option,
+  )
+  const selected = normalizedOptions.find((option) => option.value === value)
+  const filteredOptions = normalizedOptions.filter((option) =>
+    option.label.toLowerCase().includes(search.trim().toLowerCase()),
+  )
+
+  useEffect(() => {
+    if (!open) return undefined
+    const focusTimer = window.setTimeout(() => searchRef.current?.focus(), 0)
+    function closeOutside(event) {
+      if (!containerRef.current?.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => {
+      window.clearTimeout(focusTimer)
+      document.removeEventListener('pointerdown', closeOutside)
+    }
+  }, [open])
+
+  function openMenu() {
+    setOpen(true)
+    setSearch('')
+  }
+
+  function toggle() {
+    if (open) setOpen(false)
+    else openMenu()
+  }
+
+  function choose(option) {
+    onChange(option.value)
+    setOpen(false)
+    setSearch('')
+  }
+
+  return (
+    <div ref={containerRef}>
+      <div style={{ position: 'relative' }}>
+        {open ? (
+          <div style={{ position: 'relative' }}>
+            <input
+              id={id}
+              ref={searchRef}
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setOpen(false)
+                if (event.key === 'Enter' && filteredOptions[0]) {
+                  event.preventDefault()
+                  choose(filteredOptions[0])
+                }
+              }}
+              placeholder={`Search or select ${label.toLowerCase()}…`}
+              aria-label={`${label}; type to search options`}
+              aria-haspopup="listbox"
+              aria-controls={`${id}-options`}
+              aria-expanded="true"
+              aria-required={required}
+              style={joinSearchStyle}
+            />
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                right: '0.8rem',
+                top: '50%',
+                color: '#241a35',
+                pointerEvents: 'none',
+                transform: 'translateY(-50%) rotate(180deg)',
+              }}
+            />
+          </div>
+        ) : (
+          <button
+            id={id}
+            type="button"
+            className="input-shell"
+            aria-label={label}
+            aria-haspopup="listbox"
+            aria-controls={`${id}-options`}
+            aria-expanded="false"
+            aria-required={required}
+            onClick={toggle}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                openMenu()
+              }
+            }}
+            style={{
+              width: '100%',
+              minHeight: '2.9rem',
+              justifyContent: 'space-between',
+              padding: '0.7rem 0.95rem',
+              font: 'inherit',
+              fontSize: '0.9rem',
+              fontWeight: 500,
+              textAlign: 'left',
+              color: selected ? '#fff' : 'rgba(255, 255, 255, 0.68)',
+              cursor: 'pointer',
+            }}
+          >
+            <span>{selected?.label || placeholder}</span>
+            <ChevronDown size={16} style={{ flex: 'none', color: 'rgba(255, 255, 255, 0.75)' }} />
+          </button>
+        )}
+        {open && (
+          <div style={joinDropdownMenuStyle}>
+            <div
+              id={`${id}-options`}
+              role="listbox"
+              aria-label={label}
+              style={{ maxHeight: '14rem', overflowY: 'auto' }}
+            >
+              {filteredOptions.length ? filteredOptions.map((option) => {
+                const active = option.value === value
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => choose(option)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      width: '100%',
+                      padding: '0.48rem 0.6rem',
+                      border: 0,
+                      borderRadius: '0.45rem',
+                      font: 'inherit',
+                      fontSize: '0.82rem',
+                      fontWeight: active ? 700 : 500,
+                      textAlign: 'left',
+                      color: '#18131e',
+                      background: active ? '#eee8fb' : '#fff',
+                      cursor: 'pointer',
+                    }}
+                    onMouseEnter={(event) => {
+                      event.currentTarget.style.background = active ? '#eee8fb' : '#f3f4f6'
+                    }}
+                    onMouseLeave={(event) => {
+                      event.currentTarget.style.background = active ? '#eee8fb' : '#fff'
+                    }}
+                  >
+                    {option.label}
+                    {active && <Check size={14} color="#4c1d95" />}
+                  </button>
+                )
+              }) : (
+                <p style={{ margin: '0.5rem 0.35rem', fontSize: '0.75rem', color: '#655b75' }}>
+                  No matching options
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function LoginPage({ onAuthenticated }) {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
+  const [role, setRole] = useState('student')
+  const [department, setDepartment] = useState('')
+  const [registrationNumber, setRegistrationNumber] = useState('')
+  const [studyYear, setStudyYear] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [remember, setRemember] = useState(true)
   const [busy, setBusy] = useState(false)
   const [signedIn, setSignedIn] = useState(false)
   const [error, setError] = useState('')
   const panelRef = useRef(null)
 
-  const isDu = isDuEmail(email)
   const isJoin = mode === 'register'
 
   function switchMode(next) {
@@ -74,6 +292,14 @@ export default function LoginPage({ onAuthenticated }) {
     if (busy || signedIn) return
 
     setError('')
+    if (isJoin && (!DEPARTMENTS.includes(department) || !ACADEMIC_SESSIONS.includes(studyYear))) {
+      setError('Choose a department and session from the lists.')
+      return
+    }
+    if (isJoin && password !== confirmPassword) {
+      setError('Your passwords do not match.')
+      return
+    }
     setBusy(true)
 
     try {
@@ -82,7 +308,10 @@ export default function LoginPage({ onAuthenticated }) {
             name: name.trim(),
             email: email.trim(),
             password,
-            role: 'student',
+            role,
+            department,
+            registrationNumber: registrationNumber.trim(),
+            studyYear,
           })
         : await api.login(email.trim(), password, remember)
 
@@ -175,8 +404,8 @@ export default function LoginPage({ onAuthenticated }) {
             </h1>
             <p className="panel-sub">
               {isJoin
-                ? 'A University of Dhaka email is all you need to join.'
-                : 'Sign in with your University of Dhaka email.'}
+                ? 'Use a valid email address to join your campus.'
+                : 'Sign in with your email address.'}
             </p>
           </div>
 
@@ -189,7 +418,7 @@ export default function LoginPage({ onAuthenticated }) {
             <span className="gmail-tile">
               <GmailIcon />
             </span>
-            <span>Sign in with DU email</span>
+            <span>Use demo account</span>
             <ArrowRight size={18} className="sso-arrow" />
           </button>
 
@@ -198,6 +427,26 @@ export default function LoginPage({ onAuthenticated }) {
           </div>
 
           <form onSubmit={handleSubmit}>
+            {isJoin && (
+              <div className="field reveal" style={{ '--i': 7 }}>
+                <div className="label-row">
+                  <label htmlFor="join-role">
+                    <GraduationCap size={18} />
+                    Role
+                  </label>
+                </div>
+                <SearchableDropdown
+                  id="join-role"
+                  label="Role"
+                  value={role}
+                  options={REGISTRATION_ROLES}
+                  onChange={setRole}
+                  placeholder="Choose role"
+                  required
+                />
+              </div>
+            )}
+
             {isJoin && (
               <div className="field reveal" style={{ '--i': 7 }}>
                 <div className="label-row">
@@ -224,28 +473,82 @@ export default function LoginPage({ onAuthenticated }) {
               <div className="label-row">
                 <label htmlFor="login-email">
                   <Mail size={18} />
-                  Campus Email
+                  Email
                 </label>
-                {isDu && (
-                  <span className="campus-pill">
-                    <Backpack size={14} />
-                    University of Dhaka
-                  </span>
-                )}
               </div>
               <div className="input-shell">
                 <input
                   id="login-email"
                   type="email"
                   autoComplete="email"
-                  placeholder="name@du.ac.bd"
+                  placeholder="name@example.com"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
+                  style={{ paddingRight: '0.95rem' }}
                   required
                 />
-                <span className="edu-tag">du.ac.bd</span>
               </div>
             </div>
+
+            {isJoin && (
+              <>
+                <div className="field reveal" style={{ '--i': 7 }}>
+                  <div className="label-row">
+                    <label htmlFor="join-department">
+                      <GraduationCap size={18} />
+                      Department
+                    </label>
+                  </div>
+                  <SearchableDropdown
+                    id="join-department"
+                    label="Department"
+                    value={department}
+                    options={DEPARTMENTS}
+                    onChange={setDepartment}
+                    placeholder="Select department"
+                    required
+                  />
+                </div>
+                <div className="field reveal" style={{ '--i': 7 }}>
+                  <div className="label-row">
+                    <label htmlFor="join-registration-number">
+                      <Hash size={18} />
+                      Registration Number
+                    </label>
+                  </div>
+                  <div className="input-shell">
+                    <input
+                      id="join-registration-number"
+                      type="text"
+                      autoComplete="off"
+                      placeholder="Enter your registration number"
+                      value={registrationNumber}
+                      onChange={(event) => setRegistrationNumber(event.target.value)}
+                      maxLength={80}
+                      required
+                      style={{ paddingRight: '0.95rem' }}
+                    />
+                  </div>
+                </div>
+                <div className="field reveal" style={{ '--i': 7 }}>
+                  <div className="label-row">
+                    <label htmlFor="join-session">
+                      <GraduationCap size={18} />
+                      Session
+                    </label>
+                  </div>
+                  <SearchableDropdown
+                    id="join-session"
+                    label="Session"
+                    value={studyYear}
+                    options={ACADEMIC_SESSIONS}
+                    onChange={setStudyYear}
+                    placeholder="Select session"
+                    required
+                  />
+                </div>
+              </>
+            )}
 
             <div className="field reveal" style={{ '--i': 8 }}>
               <div className="label-row">
@@ -291,8 +594,41 @@ export default function LoginPage({ onAuthenticated }) {
             </div>
 
             {isJoin && (
+              <div className="field reveal" style={{ '--i': 8 }}>
+                <div className="label-row">
+                  <label htmlFor="confirm-password">
+                    <KeyRound size={18} />
+                    Confirm Password
+                  </label>
+                </div>
+                <div className="input-shell">
+                  <input
+                    id="confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="Re-enter your password"
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="pw-toggle"
+                    onClick={() => setShowConfirmPassword((visible) => !visible)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  >
+                    <span className="pw-icon">
+                      {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isJoin && (
               <p className="field-hint join-hint">
-                Only University of Dhaka email addresses can join.
+                Any valid email address is accepted.
               </p>
             )}
 

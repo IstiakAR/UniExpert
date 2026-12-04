@@ -100,13 +100,14 @@ export async function closeDatabase() {
   await pool.end()
 }
 
-// UniExpert is only for the University of Dhaka community: no other campus
-// domain can register, so the network stays local by construction.
+// Accounts retain the University of Dhaka campus label while accepting any
+// email domain for registration.
 export function campusFromEmail(email) {
   if (typeof email !== 'string' || email.length > 254) return null
 
-  const domain = email.split('@')[1]?.toLowerCase().trim()
-  return domain === 'du.ac.bd' ? 'University of Dhaka' : null
+  const at = email.lastIndexOf('@')
+  if (at <= 0 || at === email.length - 1) return null
+  return 'University of Dhaka'
 }
 
 export async function seed() {

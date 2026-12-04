@@ -21,7 +21,7 @@ import './DashboardPage.css'
 
 export default function DashboardPage({ user, onSignOut }) {
   const [profile, setProfile] = useState(user)
-  const [view, setView] = useState('home')
+  const [view, setView] = useState(() => window.location.hash === '#profile' ? 'profile' : 'home')
   const [stats, setStats] = useState(null)
   const [posts, setPosts] = useState([])
   const [query, setQuery] = useState('')
@@ -72,6 +72,11 @@ export default function DashboardPage({ user, onSignOut }) {
 
   function openView(next) {
     setView(next)
+    if (next === 'profile') {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#profile`)
+    } else if (window.location.hash === '#profile') {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    }
     setGroupTag(null)
     setCategory('all')
     setOpenThreadId(null)
@@ -123,6 +128,33 @@ export default function DashboardPage({ user, onSignOut }) {
     } catch (err) {
       setNotice(err.message)
       throw err
+    }
+  }
+
+  async function handleEditPost(id, body) {
+    const data = await api.editPost(id, body)
+    setPosts(data.posts)
+    setNotice('Your post has been updated.')
+  }
+
+  async function handleDeletePost(id) {
+    if (!window.confirm('Delete this post?')) return
+    try {
+      const data = await api.deletePost(id)
+      setPosts(data.posts)
+      setNotice('Your post has been deleted.')
+    } catch (err) {
+      setNotice(err.message)
+    }
+  }
+
+  async function handleShareProfile() {
+    const link = `${window.location.origin}${window.location.pathname}#profile`
+    try {
+      await navigator.clipboard.writeText(link)
+      setNotice('Profile link copied.')
+    } catch {
+      setNotice('Could not copy the profile link on this browser.')
     }
   }
 
@@ -296,6 +328,10 @@ export default function DashboardPage({ user, onSignOut }) {
               posts={posts}
               term={query}
               onSaveProfile={handleSaveProfile}
+              onShareProfile={handleShareProfile}
+              onCreate={handleCreatePost}
+              onEditPost={handleEditPost}
+              onDeletePost={handleDeletePost}
             />
           ) : (
             <FeedView

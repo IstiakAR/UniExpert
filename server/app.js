@@ -18,16 +18,76 @@ import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, parseId } from './validation.js'
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const ROLES = ['student', 'expert']
+const EMAIL_RE = /^[^\s@]+@[^\s@]+$/
+const ROLES = ['student', 'faculty', 'alumni', 'expert']
+const REGISTRATION_DEPARTMENTS = ['CSE', 'Pharmacy', 'Law', 'Finance', 'Math']
 const RESPONSE_STATUSES = ['accepted', 'declined']
+const PROFILE_STRING_FIELDS = new Set([
+  'gender', 'dateOfBirth', 'phone', 'currentStatus', 'degreeProgram',
+  'currentYearSemester', 'expectedGraduationYear', 'studyStatus',
+  'currentDesignation', 'currentOrganization', 'industry', 'employmentType',
+  'workLocation', 'joiningDate', 'workingStatus', 'highestDegree',
+  'previousUniversity', 'graduationYear', 'cgpa', 'researchThesis',
+  'currentUniversity', 'facultyDepartment', 'designation', 'officeLocation',
+  'employmentStatus', 'researchAreas', 'researchExperience', 'publications',
+  'projects', 'awards', 'professionalMemberships', 'certifications',
+  'technicalSkills', 'programmingLanguages', 'toolsTechnologies', 'softSkills',
+  'researchSkills',
+])
+const PROFILE_BOOLEAN_FIELDS = new Set([
+  'emailVisible', 'phoneVisible', 'dateOfBirthVisible', 'registrationNumberVisible',
+])
+const PROFILE_RECORD_FIELDS = {
+  educationHistory: ['institution', 'degree', 'group', 'passingYear', 'result'],
+  experienceHistory: ['organization', 'position', 'duration', 'details'],
+  previousWork: ['organization', 'position', 'duration', 'workLocation'],
+  previousPositions: ['institution', 'designation', 'duration'],
+  degrees: ['degree', 'institution', 'department', 'graduationYear', 'cgpa', 'thesis'],
+}
+
+function cleanProfileData(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (PROFILE_STRING_FIELDS.has(key) && typeof item === 'string') {
+      result[key] = item.trim().slice(0, 1000)
+    } else if (PROFILE_BOOLEAN_FIELDS.has(key) && typeof item === 'boolean') {
+      result[key] = item
+    } else if (key === 'profilePhoto' || key === 'coverPhoto') {
+      if (
+        typeof item === 'string' &&
+        item.length <= 22000 &&
+        /^data:image\/(jpeg|png|webp);base64,/.test(item)
+      ) result[key] = item
+    } else if (PROFILE_RECORD_FIELDS[key] && Array.isArray(item)) {
+      result[key] = item.slice(0, 40).map((record) => {
+        const cleanRecord = {}
+        for (const field of PROFILE_RECORD_FIELDS[key]) {
+          if (typeof record?.[field] === 'string') {
+            cleanRecord[field] = record[field].trim().slice(0, 250)
+          }
+        }
+        return cleanRecord
+      })
+    }
+  }
+  return result
+}
+
+function profileDataForPublic(row) {
+  const data = cleanProfileData(row.profile_data)
+  if (!data.emailVisible) delete data.email
+  if (!data.phoneVisible) delete data.phone
+  if (!data.dateOfBirthVisible) delete data.dateOfBirth
+  if (!data.registrationNumberVisible) delete data.registrationNumber
+  return data
+}
 
 const publicUser = (row) =>
   row
     ? {
         id: row.id,
         name: row.name,
-        email: row.email,
         role: row.role,
         campus: row.campus,
         headline: row.headline,
@@ -37,10 +97,24 @@ const publicUser = (row) =>
         studyYear: row.study_year || '',
         location: row.location || '',
         interests: Array.isArray(row.interests) ? row.interests : [],
+        profileData: profileDataForPublic(row),
+        email: row.profile_data?.emailVisible ? row.email : undefined,
+        registrationNumber: row.profile_data?.registrationNumberVisible
+          ? row.registration_number || undefined
+          : undefined,
         status: row.status,
         joinedAt: row.created_at,
       }
     : null
+
+const privateUser = (row) => row
+  ? {
+      ...publicUser(row),
+      email: row.email,
+      registrationNumber: row.registration_number || '',
+      profileData: row.profile_data || {},
+    }
+  : null
 
 function fail(res, status, message) {
   return res.status(status).json({ error: message })
@@ -272,6 +346,9 @@ export function createApp() {
     const cleanEmail = normalizeEmail(body.email)
     const password = asString(body.password)
     const role = body.role ?? 'student'
+    const department = asString(body.department).trim()
+    const registrationNumber = asString(body.registrationNumber).trim()
+    const studyYear = asString(body.studyYear).trim()
     const cleanHeadline = asString(body.headline).trim()
     const cleanExpertise = asString(body.expertise).trim()
 
@@ -289,7 +366,26 @@ export function createApp() {
       return fail(res, 400, 'Keep your password under 200 characters.')
     }
     if (typeof role !== 'string' || !ROLES.includes(role)) {
-      return fail(res, 400, 'Pick student or expert.')
+      return fail(res, 400, 'Pick a valid account role.')
+    }
+    if (department && !REGISTRATION_DEPARTMENTS.includes(department)) {
+      return fail(res, 400, 'Pick a department from the list.')
+    }
+    if (registrationNumber.length > 80) {
+      return fail(res, 400, 'Keep your registration number under 80 characters.')
+    }
+    if (studyYear) {
+      const session = /^(\d{4})-(\d{2})$/.exec(studyYear)
+      const startYear = session ? Number(session[1]) : 0
+      const endYear = session ? String((startYear + 1) % 100).padStart(2, '0') : ''
+      if (
+        !session ||
+        startYear < 1921 ||
+        startYear > new Date().getFullYear() ||
+        session[2] !== endYear
+      ) {
+        return fail(res, 400, 'Pick a valid University of Dhaka session.')
+      }
     }
     if (cleanHeadline.length > 120) {
       return fail(res, 400, 'Keep your headline under 120 characters.')
@@ -313,7 +409,7 @@ export function createApp() {
       return fail(
         res,
         400,
-        'UniExpert is only for the University of Dhaka — use your du.ac.bd email.',
+        'Enter a valid email address.',
       )
     }
 
@@ -324,15 +420,16 @@ export function createApp() {
       return fail(res, 409, 'That email is already registered.')
     }
 
-    // Students on an academic domain are verified automatically. Experts need
-    // an admin to confirm their credentials.
+    // Student, faculty, and alumni accounts are verified automatically.
+    // Legacy expert accounts need an admin to confirm their credentials.
     const status = role === 'expert' ? 'pending' : 'verified'
 
     const result = await transaction(async (client) => {
       const inserted = await client.query(
         `INSERT INTO users
-           (name, email, password_hash, role, campus, headline, expertise, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           (name, email, password_hash, role, campus, headline, expertise,
+            department, registration_number, study_year, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *`,
         [
           cleanName,
@@ -342,6 +439,9 @@ export function createApp() {
           campus,
           cleanHeadline || null,
           cleanExpertise || null,
+          department || null,
+          registrationNumber || null,
+          studyYear || null,
           status,
         ],
       )
@@ -351,7 +451,7 @@ export function createApp() {
     })
 
     res.setHeader('Set-Cookie', result.cookie)
-    res.status(201).json({ user: publicUser(result.user) })
+    res.status(201).json({ user: privateUser(result.user) })
   }))
 
   app.post('/api/auth/login', loginLimiter, route(async (req, res) => {
@@ -378,7 +478,7 @@ export function createApp() {
     )
 
     res.setHeader('Set-Cookie', cookie)
-    res.json({ user: publicUser(user) })
+    res.json({ user: privateUser(user) })
   }))
 
   app.post('/api/auth/logout', route(async (req, res) => {
@@ -391,14 +491,18 @@ export function createApp() {
 
   app.get('/api/auth/me', (req, res) => {
     if (!req.user) return fail(res, 401, 'Not signed in.')
-    res.json({ user: publicUser(req.user) })
+    res.json({ user: privateUser(req.user) })
   })
 
   app.put('/api/profile', requireAuth, route(async (req, res) => {
+    const name = asString(req.body?.name).trim()
     const about = asString(req.body?.about).trim()
+    const headline = asString(req.body?.headline).trim()
     const department = asString(req.body?.department).trim()
     const studyYear = asString(req.body?.studyYear).trim()
     const location = asString(req.body?.location).trim()
+    const role = asString(req.body?.role).trim() || req.user.role
+    const profileData = cleanProfileData(req.body?.profileData)
     const interests = Array.isArray(req.body?.interests)
       ? [
           ...new Set(
@@ -409,8 +513,11 @@ export function createApp() {
         ].slice(0, 12)
       : []
 
-    if (about.length > 500) {
-      return fail(res, 400, 'Keep your about section under 500 characters.')
+    if (name.length < 2 || name.length > 80) {
+      return fail(res, 400, 'Keep your name between 2 and 80 characters.')
+    }
+    if (about.length > 1000 || headline.length > 160) {
+      return fail(res, 400, 'Your bio or headline is too long.')
     }
     if (department.length > 100 || studyYear.length > 40 || location.length > 100) {
       return fail(res, 400, 'One of your profile details is too long.')
@@ -418,16 +525,23 @@ export function createApp() {
     if (interests.some((interest) => interest.length > 40)) {
       return fail(res, 400, 'Keep each interest under 40 characters.')
     }
+    if (!['student', 'alumni', 'faculty'].includes(role) && role !== req.user.role) {
+      return fail(res, 400, 'Choose Student, Alumni, or Faculty.')
+    }
+    if (JSON.stringify(profileData).length > 45000) {
+      return fail(res, 400, 'Your profile details are too large to save.')
+    }
 
     const { rows } = await query(
       `UPDATE users
-       SET about = $1, department = $2, study_year = $3, location = $4,
-           interests = $5, updated_at = now()
-       WHERE id = $6
+       SET name = $1, about = $2, headline = $3, department = $4, study_year = $5,
+           location = $6, interests = $7, role = $8, profile_data = $9,
+           updated_at = now()
+       WHERE id = $10
        RETURNING *`,
-      [about, department, studyYear, location, interests, req.user.id],
+      [name, about, headline, department, studyYear, location, interests, role, profileData, req.user.id],
     )
-    res.json({ user: publicUser(rows[0]) })
+    res.json({ user: privateUser(rows[0]) })
   }))
 
   // ---------- Stats ----------
@@ -512,6 +626,24 @@ export function createApp() {
       [req.user.id, body, tag],
     )
     res.status(201).json({ posts: await listPosts(req.user.id) })
+  }))
+
+  app.put('/api/posts/:id', requireAuth, route(async (req, res) => {
+    const postId = parseId(req.params.id)
+    const body = asString(req.body?.body).trim()
+    if (!postId) return fail(res, 400, 'That post id is invalid.')
+    if (body.length < 3) return fail(res, 400, 'Write at least 3 characters.')
+    if (body.length > 600) return fail(res, 400, 'Keep posts under 600 characters.')
+    const { rows } = await query(
+      'SELECT author_id FROM posts WHERE id = $1 AND deleted_at IS NULL',
+      [postId],
+    )
+    if (!rows[0]) return fail(res, 404, 'That post no longer exists.')
+    if (rows[0].author_id !== req.user.id && req.user.role !== 'admin') {
+      return fail(res, 403, 'You can only edit your own posts.')
+    }
+    await query('UPDATE posts SET body = $1, updated_at = now() WHERE id = $2', [body, postId])
+    res.json({ posts: await listPosts(req.user.id) })
   }))
 
   app.post('/api/posts/:id/like', requireAuth, route(async (req, res) => {

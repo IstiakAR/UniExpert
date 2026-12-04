@@ -142,10 +142,10 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
 
 ## How the pieces fit
 
-- **University gate** — registration only accepts University of Dhaka
-  addresses (`@du.ac.bd`); every other domain is rejected. Student accounts are
-  verified automatically from the domain. The legacy mentor role and its admin
-  verification queue remain in the API but no longer appear in the app UI.
+- **Registration** — registration accepts any valid email address. Student,
+  faculty, and alumni accounts are verified automatically. The legacy mentor
+  role and its admin verification queue remain in the API but no longer appear
+  in the app UI.
 - **Auth** — passwords are scrypt-hashed. A signed, httpOnly, SameSite=Lax
   cookie carries a session id; the matching row in the `sessions` table is
   checked on every request, so logout truly revokes the session. Sessions
@@ -174,7 +174,7 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
 | Method | Route                          | Purpose                              |
 | ------ | ------------------------------ | ------------------------------------ |
 | GET    | `/api/health`                  | Liveness + database check            |
-| POST   | `/api/auth/register`           | Join with a `@du.ac.bd` email        |
+| POST   | `/api/auth/register`           | Join with a valid email address      |
 | POST   | `/api/auth/login`              | Sign in                              |
 | POST   | `/api/auth/logout`             | Revoke the current session           |
 | GET    | `/api/auth/me`                 | Current user                         |
@@ -217,8 +217,7 @@ and set `TRUST_PROXY=1` only when a trusted proxy is in front.
   multiple instances.
 - No CSRF token. `SameSite=Lax` plus JSON request bodies is the current
   mitigation; add tokens before exposing sensitive cross-site flows.
-- No email delivery, password reset, or email ownership verification beyond the
-  `@du.ac.bd` domain check.
+- No email delivery, password reset, or email ownership verification.
 - Sessions are revoked on logout and expire by TTL, but there is no "sign out
   everywhere" endpoint.
 - No audit log, pagination, or account lockout beyond the IP rate limits.

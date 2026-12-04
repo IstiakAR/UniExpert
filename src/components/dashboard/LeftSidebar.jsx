@@ -1,8 +1,7 @@
-import { LogOut, ShieldCheck } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { GROUPS, MAIN_NAV, groupPostCount } from './shared'
 
 export default function LeftSidebar({
-  user,
   activeView,
   onView,
   posts,
@@ -13,7 +12,7 @@ export default function LeftSidebar({
   return (
     <aside className="left-sidebar" aria-label="Main navigation">
       <nav className="sidebar-nav">
-        {[...MAIN_NAV, ...(user?.role === 'admin' ? [{ id: 'role-requests', label: 'Role Requests', icon: ShieldCheck }] : [])].map((item) => {
+        {MAIN_NAV.map((item) => {
           const Icon = item.icon
           return (
             <button

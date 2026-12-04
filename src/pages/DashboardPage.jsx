@@ -3,7 +3,6 @@ import { RefreshCw, X } from 'lucide-react'
 import { api } from '../lib/api'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
-import AdminRoleRequestsView from '../components/dashboard/AdminRoleRequestsView'
 import GroupsView from '../components/dashboard/GroupsView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
@@ -20,7 +19,12 @@ import {
 } from '../components/dashboard/shared'
 import './DashboardPage.css'
 
-export default function DashboardPage({ user, onSignOut }) {
+export default function DashboardPage({
+  user,
+  onSignOut,
+  flash = '',
+  onFlashHandled,
+}) {
   const [profile, setProfile] = useState(user)
   const [view, setView] = useState(() => window.location.hash === '#profile' ? 'profile' : 'home')
   const [stats, setStats] = useState(null)
@@ -33,9 +37,15 @@ export default function DashboardPage({ user, onSignOut }) {
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(flash)
   const [reloadKey, setReloadKey] = useState(0)
   const [roleChangeRequest, setRoleChangeRequest] = useState(null)
+
+  // The flash message is only needed once; clear it upstream after mount so a
+  // later navigation does not show it again.
+  useEffect(() => {
+    if (flash) onFlashHandled?.()
+  }, [flash, onFlashHandled])
 
   useEffect(() => {
     let alive = true
@@ -253,9 +263,7 @@ export default function DashboardPage({ user, onSignOut }) {
       : view === 'bookmarks'
         ? 'Search saved posts'
         : view === 'my-feed' || view === 'profile'
-        ? 'Search your posts'
-        : view === 'role-requests'
-          ? 'Search role requests'
+          ? 'Search your posts'
           : 'Search posts, groups, events, jobs…'
 
   const postActions = {
@@ -322,8 +330,6 @@ export default function DashboardPage({ user, onSignOut }) {
               <span className="spinner" />
               Loading your campus feed…
             </div>
-          ) : view === 'role-requests' && profile.role === 'admin' ? (
-            <AdminRoleRequestsView onNotice={setNotice} />
           ) : view === 'groups' ? (
             <GroupsView
               posts={posts}
@@ -348,6 +354,7 @@ export default function DashboardPage({ user, onSignOut }) {
               onRequestRoleChange={handleRoleChangeRequest}
               roleChangeRequest={roleChangeRequest}
               onShareProfile={handleShareProfile}
+              onLinkGoogle={() => window.location.assign('/api/auth/google/start')}
               onCreate={handleCreatePost}
               onEditPost={handleEditPost}
               onDeletePost={handleDeletePost}

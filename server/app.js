@@ -2,7 +2,7 @@ import express from 'express'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   COOKIE_NAME,
@@ -15,7 +15,20 @@ import {
   sessionCookie,
   verifyPassword,
 } from './auth.js'
+import { attachAdminStatic, createAdminRouter } from './admin-routes.js'
 import { config } from './config.js'
+import {
+  STATE_COOKIE,
+  authorizationUrl,
+  claimsToProfile,
+  clearStateCookie,
+  createOAuthState,
+  exchangeCode,
+  googleConfigured,
+  readOAuthState,
+  stateCookie,
+  verifyIdToken,
+} from './google-oauth.js'
 import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, parseId } from './validation.js'
@@ -228,6 +241,13 @@ async function loadSession(req, res, next) {
       return next()
     }
 
+    if (user.role === 'admin') {
+      // A member cookie issued before the split must not grant member access.
+      await query('DELETE FROM sessions WHERE id = $1', [parsed.sessionId])
+      res.setHeader('Set-Cookie', clearSessionCookie())
+      return next()
+    }
+
     req.user = user
     req.sessionId = session.id
     next()
@@ -239,16 +259,6 @@ async function loadSession(req, res, next) {
 function requireAuth(req, res, next) {
   if (!req.user) return fail(res, 401, 'Please sign in to continue.')
   next()
-}
-
-function requireRole(...roles) {
-  return (req, res, next) => {
-    if (!req.user) return fail(res, 401, 'Please sign in to continue.')
-    if (!roles.includes(req.user.role)) {
-      return fail(res, 403, 'You do not have access to that.')
-    }
-    next()
-  }
 }
 
 async function listPosts(viewerId) {
@@ -354,6 +364,7 @@ export function createApp() {
   if (config.trustProxy) app.set('trust proxy', 1)
 
   app.use(express.json({ limit: '12mb' }))
+  app.use('/admin/api', createAdminRouter())
   app.use(loadSession)
   app.use('/uploads', express.static(uploadDir, { index: false, maxAge: '1d', immutable: true }))
 
@@ -368,6 +379,11 @@ export function createApp() {
   const writeLimiter = createRateLimiter({
     name: 'write',
     ...config.rateLimit.write,
+  })
+  const oauthLimiter = createRateLimiter({
+    name: 'oauth',
+    windowMs: 15 * 60 * 1000,
+    max: 30,
   })
 
   // ---------- Health ----------
@@ -517,7 +533,13 @@ export function createApp() {
       email,
     ])
     const user = rows[0]
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    // Admin accounts have no place in the member app; they sign in at /admin
+    // and get a different cookie. Same generic error so nothing leaks.
+    if (
+      !user ||
+      user.role === 'admin' ||
+      !verifyPassword(password, user.password_hash)
+    ) {
       return fail(res, 401, 'Wrong email or password — try again.')
     }
 
@@ -543,6 +565,174 @@ export function createApp() {
     if (!req.user) return fail(res, 401, 'Not signed in.')
     res.json({ user: privateUser(req.user) })
   })
+
+  // ---------- Google (institutional Gmail) sign-in ----------
+  //
+  // Standard OIDC authorization-code flow with PKCE. The state, nonce and
+  // verifier live in one short-lived signed cookie; everything the flow needs
+  // is verified on the callback before a session is created.
+
+  app.get('/api/auth/google/config', (_req, res) => {
+    res.json({
+      enabled: googleConfigured(),
+      domains: config.google.allowedDomains,
+    })
+  })
+
+  app.get('/api/auth/google/start', (req, res) => {
+    if (!googleConfigured()) {
+      return fail(res, 503, 'Google sign-in is not configured on this server.')
+    }
+
+    // A signed-in member can link Google to their existing account. The link
+    // target travels inside the signed state cookie, never in the URL, so it
+    // cannot be redirected at someone else's account.
+    const linkUserId = req.user ? req.user.id : null
+    if (linkUserId && req.user.role === 'admin') {
+      return fail(res, 400, 'Admin accounts do not use Google sign-in.')
+    }
+
+    const flow = createOAuthState({ linkUserId })
+    const target = authorizationUrl({
+      state: flow.state,
+      nonce: flow.nonce,
+      challenge: flow.challenge,
+    })
+
+    res.setHeader('Set-Cookie', stateCookie(flow.cookieValue))
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.redirect(302, target)
+  })
+
+  app.get('/api/auth/google/callback', oauthLimiter, route(async (req, res) => {
+    const failRedirect = (message) => {
+      res.setHeader('Set-Cookie', clearStateCookie())
+      const url = new URL('/', config.appOrigin)
+      url.searchParams.set('authError', message)
+      res.redirect(302, url.toString())
+    }
+
+    if (!googleConfigured()) {
+      return failRedirect('Google sign-in is not configured.')
+    }
+    // Google reports a refusal here rather than at the token endpoint.
+    if (req.query.error) {
+      return failRedirect('Google sign-in was cancelled.')
+    }
+
+    const flow = readOAuthState(
+      parseCookies(req.headers.cookie)[STATE_COOKIE],
+    )
+    const state = asString(req.query.state)
+    const code = asString(req.query.code)
+    if (!flow || !state || state !== flow.state || !code || code.length > 4096) {
+      return failRedirect('That sign-in link has expired. Try again.')
+    }
+
+    let profile
+    try {
+      const tokens = await exchangeCode({ code, verifier: flow.verifier })
+      const claims = await verifyIdToken(tokens.id_token, { nonce: flow.nonce })
+      profile = claimsToProfile(claims)
+    } catch (error) {
+      console.warn(`[oauth] Google sign-in rejected: ${error.message}`)
+      return failRedirect(error.message || 'Google sign-in failed.')
+    }
+
+    const linked = await query(
+      'SELECT user_id FROM oauth_accounts WHERE provider = $1 AND subject = $2',
+      ['google', profile.subject],
+    )
+
+    const googleEmailOwner = await query(
+      'SELECT id FROM users WHERE email = $1',
+      [profile.email],
+    )
+
+    let user = null
+
+    if (linked.rows[0]) {
+      // This Google account has signed in here before.
+      const result = await query('SELECT * FROM users WHERE id = $1', [
+        linked.rows[0].user_id,
+      ])
+      user = result.rows[0] || null
+    } else if (flow.linkUserId) {
+      // Explicit link from a signed-in member. The Google identity must belong
+      // to that same address, so an account cannot be hijacked by linking a
+      // different person's Google account to it.
+      if (
+        googleEmailOwner.rows[0] &&
+        Number(googleEmailOwner.rows[0].id) !== Number(flow.linkUserId)
+      ) {
+        return failRedirect('That Gmail address belongs to another account.')
+      }
+      const result = await query('SELECT * FROM users WHERE id = $1', [
+        flow.linkUserId,
+      ])
+      user = result.rows[0] || null
+      if (!user || user.email.toLowerCase() !== profile.email) {
+        return failRedirect('Sign in with the Gmail address on your profile.')
+      }
+      await query(
+        `INSERT INTO oauth_accounts (provider, subject, user_id, email)
+         VALUES ($1, $2, $3, $4)`,
+        ['google', profile.subject, user.id, profile.email],
+      )
+    } else if (googleEmailOwner.rows[0]) {
+      // An account with this address already exists but was not linked. Never
+      // link automatically: whoever registered the address first would inherit
+      // the Google sign-in, and a password account could be squatted on. Ask
+      // the member to sign in with their password once, then link deliberately.
+      return failRedirect(
+        'An account with this email already exists. Sign in with your password, then link Google from your profile.',
+      )
+    } else {
+      // First Google sign-in: create the account. Google has already verified
+      // that the address belongs to the university domain, which is the same
+      // assurance a password sign-up gets, so the account is usable straight
+      // away — no admin queue for a student who never asked for one.
+      const created = await query(
+        `INSERT INTO users (name, email, password_hash, role, campus, status)
+         VALUES ($1, $2, $3, 'student', $4, 'verified')
+         RETURNING *`,
+        [
+          profile.name,
+          profile.email,
+          // A random unusable hash: Google members never sign in with a
+          // password until they set one.
+          hashPassword(randomBytes(32).toString('hex')),
+          campusFromEmail(profile.email),
+        ],
+      )
+      user = created.rows[0]
+      await query(
+        `INSERT INTO oauth_accounts (provider, subject, user_id, email)
+         VALUES ($1, $2, $3, $4)`,
+        ['google', profile.subject, user.id, profile.email],
+      )
+    }
+
+    if (!user || user.role === 'admin') {
+      return failRedirect('That Google account cannot sign in here.')
+    }
+
+    const { cookie } = await transaction((client) =>
+      issueSession(client, user.id, true),
+    )
+    await query('UPDATE users SET last_login_at = now() WHERE id = $1', [
+      user.id,
+    ]).catch(() => {})
+
+    res.setHeader('Set-Cookie', [cookie, clearStateCookie()])
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    // Deliberately no token in the URL: the session travels in an HttpOnly
+    // cookie, and the landing page only needs a flag.
+    const landing = flow.linkUserId ? '/?googleLinked=1' : '/?signedIn=1'
+    res.redirect(302, `${config.appOrigin}${landing}`)
+  }))
 
   app.put('/api/profile', requireAuth, route(async (req, res) => {
     const name = asString(req.body?.name).trim()
@@ -626,57 +816,6 @@ export function createApp() {
     )
     if (!rows[0]) return fail(res, 409, 'You already have a role change request waiting for review.')
     res.status(201).json({ request: rows[0] })
-  }))
-
-  app.get('/api/admin/role-change-requests', requireRole('admin'), route(async (_req, res) => {
-    const { rows } = await query(
-      `SELECT requests.id, requests.user_id, requests.previous_role AS "current_role", requests.requested_role,
-              requests.evidence_name, requests.evidence_mime, requests.status, requests.created_at,
-              users.name AS user_name, users.email AS user_email, users.department
-       FROM role_change_requests AS requests
-       JOIN users ON users.id = requests.user_id
-       WHERE requests.status = 'pending' ORDER BY requests.created_at ASC`,
-    )
-    res.json({ requests: rows })
-  }))
-
-  app.get('/api/admin/role-change-requests/:id/evidence', requireRole('admin'), route(async (req, res) => {
-    const id = parseId(req.params.id)
-    if (!id) return fail(res, 400, 'That request id is invalid.')
-    const { rows } = await query(
-      'SELECT evidence_data, evidence_name, evidence_mime FROM role_change_requests WHERE id = $1',
-      [id],
-    )
-    if (!rows[0]) return fail(res, 404, 'That document is no longer available.')
-    const { evidence_data: data, evidence_name: name, evidence_mime: mime } = rows[0]
-    const base64 = data.split(',')[1] || ''
-    res.setHeader('Content-Type', mime)
-    res.setHeader('Content-Disposition', `${mime === 'application/pdf' ? 'attachment' : 'inline'}; filename="${name.replace(/["\\\r\n]/g, '_')}"`)
-    res.send(Buffer.from(base64, 'base64'))
-  }))
-
-  app.patch('/api/admin/role-change-requests/:id', requireRole('admin'), route(async (req, res) => {
-    const id = parseId(req.params.id)
-    const decision = asString(req.body?.decision).trim()
-    if (!id || !['approved', 'rejected'].includes(decision)) {
-      return fail(res, 400, 'Choose approve or reject for a valid request.')
-    }
-    const result = await transaction(async (client) => {
-      const locked = await client.query('SELECT * FROM role_change_requests WHERE id = $1 FOR UPDATE', [id])
-      const roleRequest = locked.rows[0]
-      if (!roleRequest || roleRequest.status !== 'pending') return null
-      if (decision === 'approved') {
-        await client.query('UPDATE users SET role = $1, updated_at = now() WHERE id = $2', [roleRequest.requested_role, roleRequest.user_id])
-      }
-      const updated = await client.query(
-        `UPDATE role_change_requests SET status = $1, reviewed_by = $2, reviewed_at = now()
-         WHERE id = $3 RETURNING id, user_id, previous_role AS "current_role", requested_role, status, reviewed_at`,
-        [decision, req.user.id, id],
-      )
-      return updated.rows[0]
-    })
-    if (!result) return fail(res, 409, 'That request has already been reviewed.')
-    res.json({ request: result })
   }))
 
   // ---------- Stats ----------
@@ -996,38 +1135,9 @@ export function createApp() {
     res.json({ request: shapeRequest(await requestRow(row.id)) })
   }))
 
-  // ---------- Admin verification ----------
+  // ---------- Admin console static files (production) ----------
 
-  app.get('/api/admin/pending', requireRole('admin'), route(async (_req, res) => {
-    const { rows } = await query(
-      `SELECT * FROM users WHERE status = 'pending' ORDER BY created_at`,
-    )
-    res.json({ users: rows.map(publicUser) })
-  }))
-
-  app.patch(
-    '/api/admin/users/:id/approve',
-    requireRole('admin'),
-    route(async (req, res) => {
-      const userId = parseId(req.params.id)
-      if (!userId) return fail(res, 400, 'That user id is invalid.')
-
-      const { rows } = await query('SELECT * FROM users WHERE id = $1', [
-        userId,
-      ])
-      const user = rows[0]
-      if (!user) return fail(res, 404, 'That user no longer exists.')
-      if (user.status === 'verified') {
-        return fail(res, 400, 'That account is already verified.')
-      }
-
-      await query(
-        "UPDATE users SET status = 'verified', updated_at = now() WHERE id = $1",
-        [user.id],
-      )
-      res.json({ user: publicUser({ ...user, status: 'verified' }) })
-    }),
-  )
+  attachAdminStatic(app)
 
   // ---------- Static build (production) ----------
 

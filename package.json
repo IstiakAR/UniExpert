@@ -7,13 +7,15 @@
     "dev": "vite",
     "dev:all": "node server/dev.mjs",
     "server": "node --env-file-if-exists=.env --watch server/index.js",
-    "build": "vite build",
+    "build": "vite build && node scripts/copy-admin.js",
     "lint": "eslint .",
     "test": "node --env-file-if-exists=.env --test test/",
     "test:watch": "node --env-file-if-exists=.env --test --watch test/",
     "preview": "node --env-file-if-exists=.env server/index.js",
     "db:setup": "node --env-file-if-exists=.env server/setup-db.js",
-    "db:reset": "node --env-file-if-exists=.env server/reset-db.js"
+    "db:reset": "node --env-file-if-exists=.env server/reset-db.js",
+    "admin:create": "node --env-file-if-exists=.env server/create-admin.js",
+    "dev:admin": "vite --config vite.admin.config.js"
   },
   "dependencies": {
     "express": "^5.3.0",

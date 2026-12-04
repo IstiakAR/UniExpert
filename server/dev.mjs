@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 
-// Runs the API and the Vite dev server together so `npm run dev:all` boots both.
+// Runs the API, the member app and the admin console together so
+// `npm run dev:all` boots everything you need.
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
 const children = [
@@ -8,6 +9,7 @@ const children = [
     stdio: 'inherit',
   }),
   spawn(npm, ['run', 'dev'], { stdio: 'inherit' }),
+  spawn(npm, ['run', 'dev:admin'], { stdio: 'inherit' }),
 ]
 
 let closing = false

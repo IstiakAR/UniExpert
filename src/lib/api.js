@@ -31,6 +31,8 @@ async function request(path, { method = 'GET', body } = {}) {
 
 export const api = {
   me: () => request('/api/auth/me'),
+  // Whether the server has Google sign-in configured.
+  googleConfig: () => request('/api/auth/google/config'),
   updateProfile: (profile) =>
     request('/api/profile', { method: 'PUT', body: profile }),
   login: (email, password, remember = true) =>
@@ -59,17 +61,9 @@ export const api = {
   myRoleChangeRequest: () => request('/api/role-change-requests/mine'),
   createRoleChangeRequest: (requestedRole, evidence) =>
     request('/api/role-change-requests', { method: 'POST', body: { requestedRole, evidence } }),
-  adminRoleChangeRequests: () => request('/api/admin/role-change-requests'),
-  reviewRoleChangeRequest: (id, decision) =>
-    request(`/api/admin/role-change-requests/${id}`, { method: 'PATCH', body: { decision } }),
-
   requests: () => request('/api/requests'),
   createRequest: (expertId, message) =>
     request('/api/requests', { method: 'POST', body: { expertId, message } }),
   respondToRequest: (id, status) =>
     request(`/api/requests/${id}`, { method: 'PATCH', body: { status } }),
-
-  pendingUsers: () => request('/api/admin/pending'),
-  approveUser: (id) =>
-    request(`/api/admin/users/${id}/approve`, { method: 'PATCH' }),
 }

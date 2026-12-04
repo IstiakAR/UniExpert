@@ -276,10 +276,44 @@ export default function LoginPage({ onAuthenticated }) {
   const [remember, setRemember] = useState(true)
   const [busy, setBusy] = useState(false)
   const [signedIn, setSignedIn] = useState(false)
-  const [error, setError] = useState('')
+  const [initialAuthError] = useState(() => {
+    // Read a message the OAuth callback redirected back with, then drop it
+    // from the URL so a refresh does not repeat it.
+    const params = new URLSearchParams(window.location.search)
+    const message = params.get('authError') || ''
+    if (message) {
+      params.delete('authError')
+      const query = params.toString()
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${query ? `?${query}` : ''}`,
+      )
+    }
+    return message
+  })
+  const [error, setError] = useState(initialAuthError)
+  const [googleEnabled, setGoogleEnabled] = useState(false)
   const panelRef = useRef(null)
 
   const isJoin = mode === 'register'
+  const googleMessage = 'Google sign-in is not available right now. Use your email and password below.'
+
+  // Ask the server whether Google sign-in is configured, and show any error the
+  // OAuth callback sent back in the URL.
+  useEffect(() => {
+    let alive = true
+    api.googleConfig()
+      .then((data) => {
+        if (!alive) return
+        setGoogleEnabled(Boolean(data.enabled))
+      })
+      .catch(() => {})
+
+    return () => {
+      alive = false
+    }
+  }, [])
 
   function switchMode(next) {
     setMode(next)
@@ -324,12 +358,15 @@ export default function LoginPage({ onAuthenticated }) {
     }
   }
 
-  // Demo shortcut: fills the seeded University of Dhaka account.
+  // Real Google sign-in: a full-page navigation to the server's OAuth start
+  // route, which redirects to Google. Nothing is filled in locally.
   function handleSso() {
-    if (isJoin) switchMode('login')
-    setEmail('alex@du.ac.bd')
-    setPassword('campus1234')
-    setError('')
+    if (busy || signedIn) return
+    if (!googleEnabled) {
+      setError(googleMessage)
+      return
+    }
+    window.location.assign('/api/auth/google/start')
   }
 
   // Soft glow that tracks the cursor across the glass card.
@@ -404,8 +441,8 @@ export default function LoginPage({ onAuthenticated }) {
             </h1>
             <p className="panel-sub">
               {isJoin
-                ? 'Use a valid email address to join your campus.'
-                : 'Sign in with your email address.'}
+                ? 'Use your university Gmail, or join with an email and password.'
+                : 'Use your institutional Gmail, or sign in with email and password.'}
             </p>
           </div>
 
@@ -414,14 +451,19 @@ export default function LoginPage({ onAuthenticated }) {
             className="sso reveal"
             style={{ '--i': 5 }}
             onClick={handleSso}
+            disabled={!googleEnabled || busy || signedIn}
+            title={
+              googleEnabled
+                ? 'Sign in with your university Google account'
+                : googleMessage
+            }
           >
             <span className="gmail-tile">
               <GmailIcon />
             </span>
-            <span>Use demo account</span>
+            <span>Sign in with institutional Gmail</span>
             <ArrowRight size={18} className="sso-arrow" />
           </button>
-
           <div className="divider reveal" style={{ '--i': 6 }}>
             <span>{isJoin ? 'or create with email' : 'or with email'}</span>
           </div>
@@ -699,13 +741,10 @@ export default function LoginPage({ onAuthenticated }) {
                 {isJoin ? 'Sign in instead' : 'Join your campus'}
               </button>
             </p>
-            {!isJoin && (
-              <p className="demo-hint">
-                Demo login:{' '}
-                <button type="button" onClick={handleSso}>
-                  alex@du.ac.bd
-                </button>{' '}
-                · campus1234
+            {!isJoin && googleEnabled && (
+              <p className="sso-foot">
+                Your university password is never shared with UniExpert —
+                Google only confirms your identity.
               </p>
             )}
           </div>

@@ -95,14 +95,61 @@ and the role cannot create databases, run step 4 manually.
 
 ## Demo accounts
 
-| Role    | Email               | Password     |
-| ------- | ------------------- | ------------ |
-| Student | alex@du.ac.bd       | campus1234   |
-| Admin   | admin@du.ac.bd      | admin1234    |
+| Role    | Email               | Password     | Where to sign in |
+| ------- | ------------------- | ------------ | ---------------- |
+| Student | alex@du.ac.bd       | campus1234   | `/`              |
 
-The login card's SSO button fills the student account for you. A few legacy
-mentor accounts still exist in the API for the old verification endpoints, but
-they are not part of the app UI.
+Demo data is only seeded outside production. The login page no longer fills a
+demo account for you; use the form, or the Google button when it is configured.
+
+Admins are **not** part of the member app. Create one with:
+
+```bash
+npm run admin:create          # prompts for email, name, password
+```
+
+Then sign in at **`http://localhost:5174/admin/`** while developing the console
+(`npm run dev:admin`, or `npm run dev:all` for everything), or at
+`http://localhost:4000/admin` after `npm run build` + `npm run preview`. The
+seed data does not create an admin, so this is the only way in.
+
+## Admin console
+
+A separate, deliberately small app at `/admin` — plain HTML/CSS/JS, not part of
+the member bundle.
+
+- **Separate identity** — admins sign in on their own page. The member login
+  rejects admin accounts, and the admin cookie is scoped to `Path=/admin`, so
+  neither surface can use the other's session.
+- **Overview** — user/post/session counts, a 14-day activity spark, role
+  breakdown, and the verification queue that needs attention.
+- **Users** — search and filter, change role or status. The last admin cannot
+  be demoted, and changes are audited.
+- **Role requests** — review student/alumni/faculty change requests, open the
+  uploaded evidence, approve or reject.
+- **Audit log** — every sign-in, privileged action, database read and query,
+  with actor, target, IP and timestamp.
+- **Database** — table browser and a read-only SQL runner. Sensitive columns
+  are hidden, non-whitelisted tables are blocked, only one `SELECT`/`WITH` runs
+  at a time, and Postgres enforces `READ ONLY` plus a 5s timeout.
+
+### Security measures
+
+- Admin session tokens are random 256-bit values; the database stores only a
+  SHA-256 hash, so a dump cannot be replayed.
+- 8-hour sessions, `HttpOnly`, `SameSite=Strict`, `Secure` in production.
+- Double-submit CSRF: every mutating console request needs an
+  `X-Admin-CSRF` header matching a readable cookie.
+- Tighter login limit (8 attempts / 15 min) and a generic error message that
+  does not reveal whether an email is an admin.
+- Admin responses are `no-store`; the console sends `Content-Security-Policy`
+  with no inline script, `X-Frame-Options: DENY`, and `noindex`.
+- All rendering in the console escapes values before inserting HTML.
+
+## Demo accounts (legacy)
+
+A few mentor accounts still exist in the API for the old `/api/experts`
+endpoints, but they are not part of the app UI.
 
 ## Environment
 
@@ -112,7 +159,8 @@ take precedence).
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
-| `SESSION_SECRET` | dev-only fallback | **Required in production**, 32+ characters. The server refuses to boot without it when `NODE_ENV=production`. |
+| `SESSION_SECRET` | dev-only fallback | **Required in production**, 32+ characters. The server refuses to boot without it when `NODE_ENV=production`. Also signs OAuth state cookies and keys admin login rate limits separately. |
+| `ADMIN_RATE_LIMIT_MAX` | `8` | Admin console login attempts per IP per 15 minutes. |
 | `NODE_ENV` | development | Set to `production` to require `SESSION_SECRET` and mark cookies `Secure`. |
 | `PORT` | `4000` | API / production server port. |
 | `DATABASE_URL` | `postgres:///uniexpert` | PostgreSQL connection string. Tests create their own throwaway database. |
@@ -124,6 +172,49 @@ take precedence).
 | `REGISTER_RATE_LIMIT_MAX` / `_WINDOW_MS` | `10` / `3600000` | Registrations per IP. |
 | `WRITE_RATE_LIMIT_MAX` / `_WINDOW_MS` | `60` / `60000` | Posts and legacy requests per IP. |
 | `RATE_LIMIT_DISABLED` | off | Disable limiters for automated tests only. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client for institutional Gmail sign-in. Empty hides the button. |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:5173/api/auth/google/callback` | Must match the URI registered in Google Cloud exactly. |
+| `APP_ORIGIN` | `http://localhost:5173` | Public member-app URL used to redirect back after sign-in. |
+| `GOOGLE_ALLOWED_DOMAINS` | `du.ac.bd` | Comma-separated email domains allowed to use Google sign-in. Subdomains match, so `du.ac.bd` covers `cs.du.ac.bd` and `math.du.ac.bd`. |
+| `GOOGLE_HOSTED_DOMAIN` | empty | Optional Workspace domain passed to Google's account chooser. |
+
+### Institutional Gmail sign-in
+
+The "Sign in with institutional Gmail" button is a real Google OpenID Connect
+flow, not a shortcut. It is inactive until you supply a Google OAuth client:
+
+1. In [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials),
+   create an **OAuth client ID → Web application**.
+2. Add an **Authorised redirect URI** of
+   `http://localhost:5173/api/auth/google/callback` for development (the member
+   app on :5173 proxies `/api` to the API), or your deployed origin's
+   `/api/auth/google/callback` in production.
+3. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`, and set `GOOGLE_REDIRECT_URI` to that exact URI. The
+   default already matches the development setup above.
+4. Configure the OAuth consent screen; an **Internal** user type keeps it to
+   your Workspace. On the consent screen, request the `email`, `profile` and
+   `openid` scopes — nothing else.
+
+How it behaves:
+
+- Only **verified** Google emails from `GOOGLE_ALLOWED_DOMAINS` are accepted.
+  The match is on the domain suffix, so `du.ac.bd` also admits
+  `cs.du.ac.bd`, `math.du.ac.bd`, and any other departmental subdomain, while
+  lookalikes such as `notdu.ac.bd` or `du.ac.bd.example.com` are refused.
+- A first-time Google sign-in creates a **verified student** account, since
+  Google has already proven the university address.
+- An existing password account is **never auto-linked**. If the email already
+  exists you are asked to sign in with the password first, then link Google
+  from the profile menu. This prevents someone registering a colleague's
+  address and inheriting their Google sign-in.
+- `state`, PKCE verifier and nonce travel in a signed, `HttpOnly`,
+  `Path=/api/auth/google` cookie; the ID token's signature, issuer, audience,
+  expiry and nonce are all verified locally against Google's keys.
+- Admin accounts cannot use Google sign-in.
+
+Without credentials the button is disabled with a clear message, and the OAuth
+routes answer `503` rather than failing halfway through.
 
 ## Tests
 
@@ -152,8 +243,9 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
   expire after seven days by default and `Remember Me` controls whether the
   cookie outlives the browser.
 - **Authorisation** — the server is the source of truth: role and ownership
-  checks run on every mutating endpoint, admin routes are role-gated, and
-  request bodies only ever update known fields.
+  checks run on every mutating endpoint, and request bodies only ever update
+  known fields. The member app has no admin routes at all; administration
+  lives only in `/admin`.
 - **Data** — PostgreSQL with `BIGINT` identity keys, `TIMESTAMPTZ` timestamps,
   and foreign keys with `ON DELETE CASCADE`. Multi-step writes (registration +
   session, reacting + counter update) run in transactions. Posts are
@@ -164,6 +256,10 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
   includes the tables for groups, events, jobs, lost and found, messaging,
   notifications, follows, media and verification so feature owners can build
   on them without another migration round.
+- **Admin front end** — `admin/` holds the console as static files with no
+  build step. `npm run build` copies it to `dist/admin`; `npm run dev:admin`
+  serves it on `http://localhost:5174/admin/` with an API proxy, and
+  `npm run dev:all` starts it alongside the API and member app.
 - **Front end** — `src/App.jsx` restores the session on load, then renders
   either `LoginPage` or `DashboardPage`. All HTTP goes through `src/lib/api.js`.
   `createdAt` / `joinedAt` are ISO-8601 UTC strings from Postgres and render
@@ -185,12 +281,32 @@ safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
 | POST   | `/api/posts/:id/like`          | Toggle like                          |
 | GET    | `/api/posts/:id/comments`      | Replies on a post                    |
 | POST   | `/api/posts/:id/comments`      | Reply to a post                      |
-| DELETE | `/api/posts/:id`               | Delete your own post (admin: any)    |
+| DELETE | `/api/posts/:id`               | Delete your own post                 |
 | GET    | `/api/requests`                | Legacy incoming/outgoing asks        |
 | POST   | `/api/requests`                | Legacy request to a verified mentor  |
 | PATCH  | `/api/requests/:id`            | Legacy mentor accepts / declines     |
-| GET    | `/api/admin/pending`           | Legacy verification queue (admin)    |
-| PATCH  | `/api/admin/users/:id/approve` | Legacy verify account (admin)        |
+
+### Admin console API (`/admin/api`)
+
+All routes require an admin session; mutating routes also require the CSRF
+header. Responses are `no-store`.
+
+| Method | Route                     | Purpose                              |
+| ------ | ------------------------- | ------------------------------------ |
+| GET    | `/session`                | Current admin or `null`              |
+| POST   | `/login`                  | Sign in (admins only)                |
+| POST   | `/logout`                 | Revoke the console session           |
+| GET    | `/overview`               | Counts, roles, 14-day activity       |
+| GET    | `/users`                  | Search/filter, paginated             |
+| PATCH  | `/users/:id/role`         | Change role (last-admin guard)       |
+| PATCH  | `/users/:id/status`       | Verify / reject / reset              |
+| GET    | `/role-requests`          | Pending role changes                 |
+| GET    | `/role-requests/:id/evidence` | Download the uploaded document    |
+| PATCH  | `/role-requests/:id`      | Approve or reject                    |
+| GET    | `/logs`                   | Audit trail, filterable              |
+| GET    | `/db/tables`              | Table list with browsable flags      |
+| GET    | `/db/tables/:name`        | Paginated rows, sensitive columns hidden |
+| POST   | `/db/query`               | Read-only `SELECT`/`WITH` runner     |
 
 Errors are always `{ "error": "message" }`. Malformed JSON returns 400,
 invalid ids 400, missing resources 404, permission failures 403, conflicts 409,
@@ -220,7 +336,11 @@ and set `TRUST_PROXY=1` only when a trusted proxy is in front.
 - No email delivery, password reset, or email ownership verification.
 - Sessions are revoked on logout and expire by TTL, but there is no "sign out
   everywhere" endpoint.
-- No audit log, pagination, or account lockout beyond the IP rate limits.
+- No account lockout beyond the IP rate limits; the audit log records failures
+  but does not disable an account automatically.
+- Audit logs are append-only by convention, not by database rule. A determined
+  database owner could still modify them.
+- The console has no two-factor authentication yet.
 - No connection-level retry: a database restart drops in-flight requests; the
   pool reconnects on the next request.
 - Full-text search is a case-insensitive `includes` over the expert list, not

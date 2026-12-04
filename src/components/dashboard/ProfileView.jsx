@@ -10,6 +10,7 @@ import {
   ImagePlus,
   MoreHorizontal,
   MapPin,
+  Mail,
   MessageSquare,
   Pencil,
   Plus,
@@ -248,6 +249,8 @@ export default function ProfileView({
   onRequestRoleChange,
   roleChangeRequest,
   onShareProfile,
+  onLinkGoogle,
+  googleLinked = false,
   onCreate,
   onEditPost,
   onDeletePost,
@@ -516,6 +519,11 @@ export default function ProfileView({
                 <div className="profile-more-menu">
                   <button type="button" onClick={() => { onShareProfile?.(); setMoreOpen(false) }}><Copy size={14} /> Copy profile link</button>
                   <button type="button" onClick={() => { setEditing(true); setMoreOpen(false) }}><Eye size={14} /> Privacy settings</button>
+                  {onLinkGoogle && !googleLinked && (
+                    <button type="button" onClick={() => { setMoreOpen(false); onLinkGoogle() }}>
+                      <Mail size={14} /> Link institutional Gmail
+                    </button>
+                  )}
                 </div>
               )}
             </div>

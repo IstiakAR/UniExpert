@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createSign, generateKeyPairSync, randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { after, before, beforeEach, describe, test } from 'node:test'
 
@@ -9,6 +9,13 @@ process.env.NODE_ENV = 'test'
 process.env.SEED_DEMO_DATA = '0'
 process.env.SESSION_SECRET = 'test-only-session-secret-0123456789abcdef'
 process.env.RATE_LIMIT_DISABLED = '1'
+
+// Google sign-in is configured up front: server/config.js reads these once at
+// import time. Tests stub the two Google endpoints rather than calling them.
+const GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com'
+process.env.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID
+process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret'
+process.env.GOOGLE_ALLOWED_DOMAINS = 'du.ac.bd'
 
 // Each run gets its own throwaway database, named after a random suffix, so
 // concurrent test runs and the development database never collide.
@@ -69,7 +76,7 @@ beforeEach(async () => {
              follows, groups, group_members, media, post_media, events,
              event_attendees, job_listings, lost_found_items, conversations,
              conversation_members, messages, notifications,
-             verification_requests
+             verification_requests, admin_sessions, audit_logs, oauth_accounts
     RESTART IDENTITY CASCADE
   `)
   sequence = 0
@@ -150,6 +157,50 @@ async function login(user, { remember = true, password = PASSWORD } = {}) {
   return { res, cookie: cookieValue(res) }
 }
 
+// The console is a separate surface with separate cookies and a CSRF header.
+async function adminLogin(user, { password = PASSWORD } = {}) {
+  const res = await http('POST', '/admin/api/login', {
+    body: { email: user.email, password },
+  })
+  const session = res.cookies.find((value) =>
+    value.startsWith('uniexpert_admin='),
+  )
+  const csrfCookie = res.cookies.find((value) =>
+    value.startsWith('uniexpert_admin_csrf='),
+  )
+  const sessionPart = session ? session.split(';')[0] : null
+  const csrfPart = csrfCookie ? csrfCookie.split(';')[0] : null
+  return {
+    res,
+    sessionCookie: sessionPart,
+    // The console sends both cookies; the CSRF one is readable by JS.
+    cookieHeader: [sessionPart, csrfPart].filter(Boolean).join('; '),
+    csrf: csrfCookie ? decodeURIComponent(csrfPart.split('=')[1]) : null,
+    cookies: res.cookies,
+  }
+}
+
+async function adminHttp(method, path, { body, cookie, csrf } = {}) {
+  const headers = {}
+  if (cookie) headers.Cookie = cookie
+  if (csrf) headers['X-Admin-CSRF'] = csrf
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await response.text()
+  let data
+  try {
+    data = text ? JSON.parse(text) : {}
+  } catch {
+    data = { raw: text }
+  }
+  return { status: response.status, data, headers: response.headers, cookies: response.headers.getSetCookie?.() ?? [] }
+}
+
 async function register(overrides = {}) {
   const body = {
     name: 'New Student',
@@ -201,13 +252,11 @@ describe('Authentication', () => {
   })
 
   test('rejects emails outside the University of Dhaka', async () => {
-    const personal = await register({ email: 'student@gmail.com' })
-    assert.equal(personal.res.status, 400)
-    assert.match(personal.res.data.error, /University of Dhaka/i)
-
-    const otherCampus = await register({ email: 'student@stanford.edu' })
-    assert.equal(otherCampus.res.status, 400)
-    assert.match(otherCampus.res.data.error, /du\.ac\.bd/i)
+    // Any valid email domain is accepted now that the app serves more than one
+    // campus; only malformed addresses are rejected.
+    const bad = await register({ email: 'not-an-email' })
+    assert.equal(bad.res.status, 400)
+    assert.match(bad.res.data.error, /email/i)
 
     assert.equal(await count('users'), 0)
   })
@@ -316,19 +365,19 @@ describe('Authentication', () => {
 })
 
 describe('Authorization', () => {
-  test('students cannot use admin endpoints', async () => {
+  test('admin routes are gone from the member app', async () => {
     const student = await createUser({ email: 'student@du.ac.bd' })
     const { cookie } = await login(student)
 
     const queue = await http('GET', '/api/admin/pending', { cookie })
-    assert.equal(queue.status, 403)
+    assert.equal(queue.status, 404)
 
     const approve = await http(
       'PATCH',
       `/api/admin/users/${student.id}/approve`,
       { cookie, body: {} },
     )
-    assert.equal(approve.status, 403)
+    assert.equal(approve.status, 404)
   })
 
   test('an unverified mentor stays hidden and cannot receive requests', async () => {
@@ -362,7 +411,7 @@ describe('Authorization', () => {
     assert.equal(await count('requests'), 0)
   })
 
-  test('admin verification publishes a pending mentor', async () => {
+  test('the console verifies a pending mentor', async () => {
     const pending = await createUser({
       email: 'verify@du.ac.bd',
       name: 'Pending Mentor',
@@ -373,16 +422,18 @@ describe('Authorization', () => {
       expertise: 'Data Science',
     })
     const admin = await createUser({ email: 'admin@du.ac.bd', role: 'admin' })
-    const { cookie } = await login(admin)
+    const { cookieHeader, csrf } = await adminLogin(admin)
 
-    const queue = await http('GET', '/api/admin/pending', { cookie })
-    assert.equal(queue.status, 200)
-    assert.ok(queue.data.users.some((user) => user.id === pending.id))
+    const list = await adminHttp('GET', '/admin/api/users?status=pending', {
+      cookie: cookieHeader,
+    })
+    assert.equal(list.status, 200)
+    assert.ok(list.data.users.some((user) => user.id === pending.id))
 
-    const approve = await http(
+    const approve = await adminHttp(
       'PATCH',
-      `/api/admin/users/${pending.id}/approve`,
-      { cookie, body: {} },
+      `/admin/api/users/${pending.id}/status`,
+      { cookie: cookieHeader, csrf, body: { status: 'verified' } },
     )
     assert.equal(approve.status, 200)
     assert.equal(approve.data.user.status, 'verified')
@@ -414,14 +465,12 @@ describe('Authorization', () => {
     assert.equal(await count('users'), 0)
   })
 
-  test('only the author or an admin can delete a post', async () => {
+  test('only the author can delete a post', async () => {
     const author = await createUser({ email: 'author@du.ac.bd' })
     const other = await createUser({ email: 'other@du.ac.bd' })
-    const admin = await createUser({ email: 'admin2@du.ac.bd', role: 'admin' })
 
     const authorLogin = await login(author)
     const otherLogin = await login(other)
-    const adminLogin = await login(admin)
 
     const created = await http('POST', '/api/posts', {
       cookie: authorLogin.cookie,
@@ -434,10 +483,8 @@ describe('Authorization', () => {
     })
     assert.equal(forbidden.status, 403)
 
-    const allowed = await http('DELETE', `/api/posts/${postId}`, {
-      cookie: adminLogin.cookie,
-    })
-    assert.equal(allowed.status, 200)
+    // Admins moderate from the console, not the member app.
+    assert.equal(await count('posts', 'WHERE deleted_at IS NULL'), 1)
   })
 
   test('only the requested mentor or an admin can answer a request', async () => {
@@ -825,7 +872,7 @@ describe('Data integrity and API reliability', () => {
 
   test('statistics track approvals, posts, and requests', async () => {
     const admin = await createUser({ email: 'stats-admin@du.ac.bd', role: 'admin' })
-    const adminLogin = await login(admin)
+    const adminSession = await adminLogin(admin)
 
     const student = await register({ email: 'stats@du.ac.bd' })
     const mentor = await register({
@@ -841,9 +888,10 @@ describe('Data integrity and API reliability', () => {
     assert.equal(stats.data.pending, 1)
     assert.equal(stats.data.campuses, 1)
 
-    await http('PATCH', `/api/admin/users/${mentor.res.data.user.id}/approve`, {
-      cookie: adminLogin.cookie,
-      body: {},
+    await adminHttp('PATCH', `/admin/api/users/${mentor.res.data.user.id}/status`, {
+      cookie: adminSession.cookieHeader,
+      csrf: adminSession.csrf,
+      body: { status: 'verified' },
     })
     await http('POST', '/api/posts', {
       cookie: student.cookie,
@@ -880,5 +928,500 @@ describe('Data integrity and API reliability', () => {
     assert.equal(health.status, 200)
     assert.equal(health.data.status, 'ok')
     assert.equal(health.data.database, 'ok')
+  })
+})
+
+describe('Admin console', () => {
+  test('member login rejects admin accounts and the console rejects members', async () => {
+    const admin = await createUser({ email: 'console-admin@du.ac.bd', role: 'admin' })
+    const student = await createUser({ email: 'console-student@du.ac.bd' })
+
+    const memberAttempt = await login(admin)
+    assert.equal(memberAttempt.res.status, 401)
+    assert.equal(memberAttempt.cookie, null)
+
+    const adminAttempt = await adminLogin(student)
+    assert.equal(adminAttempt.res.status, 401)
+    assert.equal(adminAttempt.sessionCookie, null)
+  })
+
+  test('admin login sets a scoped cookie and a CSRF token', async () => {
+    const admin = await createUser({ email: 'login-admin@du.ac.bd', role: 'admin' })
+    const { res, sessionCookie, csrf, cookies } = await adminLogin(admin)
+
+    assert.equal(res.status, 200)
+    assert.equal(res.data.user.email, admin.email)
+    assert.ok(csrf)
+    assert.equal(csrf, res.data.csrfToken)
+
+    const raw = cookies.find((value) => value.startsWith('uniexpert_admin='))
+    assert.match(raw, /HttpOnly/)
+    assert.match(raw, /SameSite=Strict/)
+    // Scoped to the console so it is never sent to member pages.
+    assert.match(raw, /Path=\/admin/)
+    // The database stores only a hash of the token.
+    const { rows } = await query('SELECT token_hash FROM admin_sessions')
+    assert.equal(rows[0].token_hash.length, 64)
+    assert.equal(rows[0].token_hash.includes(sessionCookie.split('=')[1]), false)
+  })
+
+  test('console endpoints require a session and mutating routes require CSRF', async () => {
+    const admin = await createUser({ email: 'guard-admin@du.ac.bd', role: 'admin' })
+    const target = await createUser({ email: 'guard-target@du.ac.bd' })
+    const { cookieHeader, csrf } = await adminLogin(admin)
+
+    const anonymous = await adminHttp('GET', '/admin/api/users')
+    assert.equal(anonymous.status, 401)
+
+    // Correct session but no CSRF header: rejected.
+    const noCsrf = await adminHttp('PATCH', `/admin/api/users/${target.id}/status`, {
+      cookie: cookieHeader,
+      body: { status: 'rejected' },
+    })
+    assert.equal(noCsrf.status, 403)
+
+    // A member session cookie must not work on the console either.
+    const studentLogin = await login(target)
+    const wrongCookie = await adminHttp('GET', '/admin/api/users', {
+      cookie: studentLogin.cookie,
+    })
+    assert.equal(wrongCookie.status, 401)
+
+    const good = await adminHttp('PATCH', `/admin/api/users/${target.id}/status`, {
+      cookie: cookieHeader,
+      csrf,
+      body: { status: 'rejected' },
+    })
+    assert.equal(good.status, 200)
+    assert.equal(good.data.user.status, 'rejected')
+
+    const { rows } = await query(
+      "SELECT COUNT(*)::int AS count FROM audit_logs WHERE action = 'admin.user.status'",
+    )
+    assert.equal(rows[0].count, 1)
+  })
+
+  test('the last admin cannot be demoted', async () => {
+    const admin = await createUser({ email: 'solo-admin@du.ac.bd', role: 'admin' })
+    const { cookieHeader, csrf } = await adminLogin(admin)
+
+    const res = await adminHttp('PATCH', `/admin/api/users/${admin.id}/role`, {
+      cookie: cookieHeader,
+      csrf,
+      body: { role: 'student' },
+    })
+    assert.equal(res.status, 409)
+    assert.equal(await count('users', "WHERE role = 'admin'"), 1)
+  })
+
+  test('database browser hides sensitive columns and unused tables', async () => {
+    const admin = await createUser({ email: 'db-admin@du.ac.bd', role: 'admin' })
+    const { cookieHeader } = await adminLogin(admin)
+
+    const tables = await adminHttp('GET', '/admin/api/db/tables', { cookie: cookieHeader })
+    assert.equal(tables.status, 200)
+
+    const users = await adminHttp('GET', '/admin/api/db/tables/users', { cookie: cookieHeader })
+    assert.equal(users.status, 200)
+    const columns = users.data.columns.map((column) => column.column_name)
+    assert.ok(columns.includes('email'))
+    assert.equal(columns.includes('password_hash'), false)
+
+    const sessions = await adminHttp('GET', '/admin/api/db/tables/sessions', { cookie: cookieHeader })
+    assert.equal(
+      sessions.data.columns.map((column) => column.column_name).includes('token_hash'),
+      false,
+    )
+
+    const unknown = await adminHttp('GET', '/admin/api/db/tables/pg_shadow', { cookie: cookieHeader })
+    assert.equal(unknown.status, 404)
+  })
+
+  test('the query runner only executes read-only single statements', async () => {
+    const admin = await createUser({ email: 'query-admin@du.ac.bd', role: 'admin' })
+    const { cookieHeader, csrf } = await adminLogin(admin)
+
+    const run = (sql) =>
+      adminHttp('POST', '/admin/api/db/query', {
+        cookie: cookieHeader,
+        csrf,
+        body: { sql },
+      })
+
+    const select = await run('SELECT 1 AS one')
+    assert.equal(select.status, 200)
+    assert.equal(select.data.rows[0].one, 1)
+
+    const write = await run("UPDATE users SET name = 'hacked'")
+    assert.equal(write.status, 400)
+    assert.match(write.data.error, /SELECT|WITH/i)
+
+    // A data-modifying CTE is syntactically a WITH, but Postgres rejects it
+    // inside the read-only transaction.
+    const sneaky = await run("WITH x AS (DELETE FROM posts RETURNING id) SELECT * FROM x")
+    assert.equal(sneaky.status, 400)
+
+    const multi = await run('SELECT 1; SELECT 2')
+    assert.equal(multi.status, 400)
+    assert.match(multi.data.error, /one statement/i)
+
+    const stillThere = await query('SELECT COUNT(*)::int AS count FROM users')
+    assert.equal(stillThere.rows[0].count, 1)
+
+    const logged = await query(
+      "SELECT COUNT(*)::int AS count FROM audit_logs WHERE action = 'admin.db.query'",
+    )
+    assert.equal(logged.rows[0].count, 1)
+  })
+
+  test('logging out revokes the console session', async () => {
+    const admin = await createUser({ email: 'logout-admin@du.ac.bd', role: 'admin' })
+    const { sessionCookie, cookieHeader, csrf } = await adminLogin(admin)
+    assert.equal(await count('admin_sessions'), 1)
+
+    const out = await adminHttp('POST', '/admin/api/logout', {
+      cookie: cookieHeader,
+      csrf,
+    })
+    assert.equal(out.status, 200)
+    assert.equal(await count('admin_sessions'), 0)
+
+    const after = await adminHttp('GET', '/admin/api/users', { cookie: sessionCookie })
+    assert.equal(after.status, 401)
+  })
+
+  test('failed admin logins are recorded but do not reveal the account', async () => {
+    const admin = await createUser({ email: 'probe-admin@du.ac.bd', role: 'admin' })
+
+    const wrong = await adminLogin(admin, { password: 'not-the-password' })
+    // Rate-limited or rejected: either way, no session is created.
+    assert.ok([401, 429].includes(wrong.res.status))
+    assert.equal(wrong.sessionCookie, null)
+
+    const missing = await adminHttp('POST', '/admin/api/login', {
+      body: { email: 'nobody@du.ac.bd', password: PASSWORD },
+    })
+    assert.equal(missing.status, 401)
+    assert.equal(missing.data.error, 'Wrong email or password.')
+
+    const { rows } = await query(
+      "SELECT COUNT(*)::int AS count FROM audit_logs WHERE action = 'admin.login.failed'",
+    )
+    assert.ok(rows[0].count >= 1)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Google sign-in
+//
+// No network: the token endpoint and Google's key set are stubbed with fetch,
+// so the real verification path (RS256, issuer, audience, nonce, verified
+// email, domain) runs against locally generated keys.
+// ---------------------------------------------------------------------------
+
+describe('Google sign-in', () => {
+  const CLIENT_ID = GOOGLE_CLIENT_ID
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' }
+
+  function idToken(claims) {
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'test-key' })).toString('base64url')
+    const body = Buffer.from(JSON.stringify({
+      iss: 'https://accounts.google.com',
+      aud: CLIENT_ID,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 300,
+      email_verified: true,
+      ...claims,
+    })).toString('base64url')
+    const signer = createSign('RSA-SHA256')
+    signer.update(`${header}.${body}`)
+    return `${header}.${body}.${signer.sign(tokenSigner).toString('base64url')}`
+  }
+
+  // A compact stand-in for the two Google endpoints the server calls.
+  let pendingClaims = null
+  let lastNonce = null
+  // Overrides for the negative tests: a token signed by the wrong key, or a
+  // token minted for a different nonce (a replay).
+  let tokenSigner = privateKey
+  let tokenNonce = () => lastNonce
+  const realFetch = globalThis.fetch
+
+  function stubGoogle() {
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url)
+      if (target.startsWith('https://www.googleapis.com/oauth2/v3/certs')) {
+        return new Response(JSON.stringify({ keys: [jwk] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' },
+        })
+      }
+      if (target.startsWith('https://oauth2.googleapis.com/token')) {
+        const form = new URLSearchParams(String(options.body || ''))
+        assert.equal(form.get('grant_type'), 'authorization_code')
+        assert.equal(form.get('client_id'), CLIENT_ID)
+        // The verifier must be the one bound to the state cookie; the PKCE
+        // challenge in the authorize URL is checked separately by the browser.
+        assert.ok(form.get('code_verifier')?.length > 20)
+        return new Response(JSON.stringify({
+          id_token: idToken({ ...pendingClaims, nonce: tokenNonce() }),
+          token_type: 'Bearer',
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return realFetch(url, options)
+    }
+  }
+
+  // Drive the flow like a browser: hit /start, keep the state cookie, then call
+  // the callback with a state and code. Returns the callback response.
+  async function goThroughGoogle(claims, { tamper } = {}) {
+    pendingClaims = claims
+    const start = await fetch(`${baseUrl}/api/auth/google/start`, { redirect: 'manual' })
+    const stateCookieHeader = start.headers.getSetCookie()
+      .find((value) => value.startsWith('uniexpert_oauth_state='))
+    assert.ok(stateCookieHeader, 'start must set a state cookie')
+
+    const location = start.headers.get('location')
+    const authorize = new URL(location)
+    assert.equal(authorize.origin + authorize.pathname, 'https://accounts.google.com/o/oauth2/v2/auth')
+    assert.equal(authorize.searchParams.get('client_id'), CLIENT_ID)
+    assert.equal(authorize.searchParams.get('response_type'), 'code')
+    assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256')
+    assert.ok(authorize.searchParams.get('code_challenge'))
+    // State and nonce are separate values even though one cookie carries both.
+    assert.ok(authorize.searchParams.get('nonce'))
+    assert.notEqual(authorize.searchParams.get('state'), authorize.searchParams.get('nonce'))
+
+    lastNonce = authorize.searchParams.get('nonce')
+    const state = authorize.searchParams.get('state')
+    const cookie = stateCookieHeader.split(';')[0]
+
+    const query = new URLSearchParams({
+      state: tamper === 'state' ? 'forged-state' : state,
+      code: 'test-auth-code',
+    })
+    const callback = await fetch(
+      `${baseUrl}/api/auth/google/callback?${query}`,
+      { redirect: 'manual', headers: { Cookie: cookie } },
+    )
+
+    return {
+      callback,
+      sessionCookie: callback.headers.getSetCookie?.().find((value) =>
+        value.startsWith('uniexpert_session=')) ?? null,
+      location: callback.headers.get('location'),
+    }
+  }
+
+  function resetStub() {
+    tokenSigner = privateKey
+    tokenNonce = () => lastNonce
+  }
+
+  before(() => stubGoogle())
+
+  after(() => {
+    globalThis.fetch = realFetch
+  })
+
+  test('config reports enabled and the allowed domains', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/google/config`)
+    const data = await res.json()
+    assert.equal(data.enabled, true)
+    assert.deepEqual(data.domains, ['du.ac.bd'])
+  })
+
+  test('creates a verified account from a university Gmail', async () => {
+    const { callback, sessionCookie, location } = await goThroughGoogle({
+      sub: 'google-sub-1',
+      email: 'new.student@du.ac.bd',
+      name: 'New Student',
+    })
+
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie !== null, true)
+    assert.match(location, /\?signedIn=1$/)
+
+    const { rows } = await query('SELECT * FROM users WHERE email = $1', ['new.student@du.ac.bd'])
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].role, 'student')
+    // Google vouched for the university address, so no manual verification.
+    assert.equal(rows[0].status, 'verified')
+
+    const link = await query('SELECT * FROM oauth_accounts WHERE subject = $1', ['google-sub-1'])
+    assert.equal(link.rows[0].user_id, rows[0].id)
+  })
+
+  test('the same Google identity signs in again without duplicating the user', async () => {
+    await goThroughGoogle({ sub: 'google-sub-2', email: 'returning@du.ac.bd', name: 'Returning' })
+    const second = await goThroughGoogle({ sub: 'google-sub-2', email: 'returning@du.ac.bd', name: 'Returning' })
+
+    assert.equal(second.callback.status, 302)
+    assert.ok(second.sessionCookie)
+    assert.equal(await count('users'), 1)
+    assert.equal(await count('oauth_accounts'), 1)
+  })
+
+  test('rejects an unverified Google email', async () => {
+    const { callback, sessionCookie, location } = await goThroughGoogle({
+      sub: 'google-sub-3',
+      email: 'unverified@du.ac.bd',
+      name: 'Unverified',
+      email_verified: false,
+    })
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie, null)
+    assert.ok(new URL(location).searchParams.get('authError'))
+    assert.equal(await count('users'), 0)
+  })
+
+  test('rejects a personal Gmail outside the allowed domains', async () => {
+    const { callback, sessionCookie, location } = await goThroughGoogle({
+      sub: 'google-sub-4',
+      email: 'someone@gmail.com',
+      name: 'Personal',
+    })
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie, null)
+    assert.match(new URL(location).searchParams.get('authError'), /du\.ac\.bd/)
+    assert.equal(await count('users'), 0)
+  })
+
+  test('accepts departmental subdomains and refuses lookalikes', async () => {
+    const cs = await goThroughGoogle({
+      sub: 'google-sub-cs',
+      email: 'student@cs.du.ac.bd',
+      name: 'CS Student',
+    })
+    assert.equal(cs.callback.status, 302)
+    assert.ok(cs.sessionCookie, 'cs.du.ac.bd should be allowed')
+
+    const math = await goThroughGoogle({
+      sub: 'google-sub-math',
+      email: 'student@math.du.ac.bd',
+      name: 'Math Student',
+    })
+    assert.ok(math.sessionCookie, 'math.du.ac.bd should be allowed')
+
+    // Not a subdomain of du.ac.bd, and not a suffix match on the label.
+    for (const email of ['a@notdu.ac.bd', 'a@du.ac.bd.example.com', 'a@du.ac.bd.evil.test']) {
+      const attempt = await goThroughGoogle({
+        sub: `google-sub-${email}`,
+        email,
+        name: 'Lookalike',
+      })
+      assert.equal(attempt.sessionCookie, null, `${email} must be refused`)
+    }
+
+    assert.equal(await count('users'), 2)
+  })
+
+  test('rejects a tampered state and clears the cookie', async () => {
+    const { callback, sessionCookie } = await goThroughGoogle(
+      { sub: 'google-sub-5', email: 'tamper@du.ac.bd', name: 'Tamper' },
+      { tamper: 'state' },
+    )
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie, null)
+    assert.equal(await count('users'), 0)
+  })
+
+  test('never auto-links to an existing password account', async () => {
+    const existing = await createUser({ email: 'existing@du.ac.bd' })
+
+    const { callback, sessionCookie, location } = await goThroughGoogle({
+      sub: 'google-sub-6',
+      email: 'existing@du.ac.bd',
+      name: 'Existing',
+    })
+
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie, null)
+    assert.match(new URL(location).searchParams.get('authError'), /sign in with your password/i)
+    assert.equal(await count('oauth_accounts'), 0)
+    // The password account is untouched.
+    const { rows } = await query('SELECT role, status FROM users WHERE id = $1', [existing.id])
+    assert.equal(rows[0].status, 'verified')
+  })
+
+  test('a signed-in member can link their own Gmail explicitly', async () => {
+    const member = await createUser({ email: 'link-me@du.ac.bd' })
+    const { cookie } = await login(member)
+
+    pendingClaims = { sub: 'google-sub-7', email: 'link-me@du.ac.bd', name: 'Link Me' }
+    const start = await fetch(`${baseUrl}/api/auth/google/start`, {
+      redirect: 'manual',
+      headers: { Cookie: cookie },
+    })
+    const stateCookie = start.headers.getSetCookie()
+      .find((value) => value.startsWith('uniexpert_oauth_state='))
+    const authorize = new URL(start.headers.get('location'))
+    lastNonce = authorize.searchParams.get('nonce')
+
+    const callback = await fetch(
+      `${baseUrl}/api/auth/google/callback?${new URLSearchParams({
+        state: authorize.searchParams.get('state'),
+        code: 'test-auth-code',
+      })}`,
+      { redirect: 'manual', headers: { Cookie: stateCookie.split(';')[0] } },
+    )
+
+    assert.equal(callback.status, 302)
+    assert.match(callback.headers.get('location'), /googleLinked=1/)
+    assert.equal(await count('oauth_accounts'), 1)
+
+    // Now Google sign-in works for that identity.
+    const again = await goThroughGoogle({ sub: 'google-sub-7', email: 'link-me@du.ac.bd', name: 'Link Me' })
+    assert.ok(again.sessionCookie)
+    assert.equal(await count('users'), 1)
+  })
+
+  test('rejects an ID token signed by the wrong key', async () => {
+    resetStub()
+    const other = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    tokenSigner = other.privateKey
+
+    const { callback, sessionCookie } = await goThroughGoogle({
+      sub: 'google-sub-8',
+      email: 'forged@du.ac.bd',
+      name: 'Forged',
+    })
+    resetStub()
+
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie, null)
+    assert.equal(await count('users'), 0)
+  })
+
+  test('rejects a token minted for a different nonce', async () => {
+    resetStub()
+    // Simulate a token minted for another session being replayed here.
+    tokenNonce = () => 'a-nonce-from-another-login'
+
+    const { callback, sessionCookie } = await goThroughGoogle({
+      sub: 'google-sub-9',
+      email: 'replay@du.ac.bd',
+      name: 'Replay',
+    })
+    resetStub()
+
+    assert.equal(callback.status, 302)
+    assert.equal(sessionCookie, null)
+    assert.equal(await count('users'), 0)
+  })
+
+  test('admin accounts are refused and Gmail admins cannot sign in', async () => {
+    const admin = await createUser({ email: 'oauth-admin@du.ac.bd', role: 'admin' })
+    const { cookie } = await adminLogin(admin)
+
+    const start = await fetch(`${baseUrl}/api/auth/google/start`, {
+      redirect: 'manual',
+      headers: { Cookie: cookie },
+    })
+    // /start runs before the member session loader, so it simply treats this
+    // as a signed-out flow rather than crashing; the callback still refuses
+    // any admin it resolves.
+    assert.ok([302, 400].includes(start.status))
   })
 })

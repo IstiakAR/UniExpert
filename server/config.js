@@ -53,11 +53,41 @@ export const config = Object.freeze({
   port,
   databaseUrl,
   databasePoolMax,
+  // Demo rows use published passwords, so production only seeds when it is
+  // explicitly asked for. A normal deployment starts empty and uses
+  // `npm run admin:create` for the first account.
   seedDemoData:
-    env.SEED_DEMO_DATA !== '0' && env.SEED_DEMO_DATA !== 'false',
+    env.SEED_DEMO_DATA !== '0' &&
+    env.SEED_DEMO_DATA !== 'false' &&
+    (!isProduction || env.SEED_DEMO_DATA === '1'),
   trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
+  // Public origin of the member app. Used to build the Google redirect and to
+  // send the browser back after sign-in.
+  appOrigin: (env.APP_ORIGIN || 'http://localhost:5173').replace(/\/$/, ''),
   sessionSecret: env.SESSION_SECRET || DEV_SECRET,
   sessionTtlMs: sessionTtlDays * 24 * 60 * 60 * 1000,
+  // Google sign-in is optional: when the client id/secret are absent the
+  // login page hides the button and the routes answer 503 rather than
+  // half-working.
+  google: Object.freeze({
+    clientId: (env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: (env.GOOGLE_CLIENT_SECRET || '').trim(),
+    enabled: Boolean(
+      (env.GOOGLE_CLIENT_ID || '').trim() &&
+      (env.GOOGLE_CLIENT_SECRET || '').trim(),
+    ),
+    redirectUri: (
+      env.GOOGLE_REDIRECT_URI ||
+      `${env.APP_ORIGIN || 'http://localhost:5173'}/api/auth/google/callback`
+    ).trim(),
+    // Only these email domains may use Google sign-in. Defaults to the
+    // university Workspace domain shown on the login page.
+    allowedDomains: (env.GOOGLE_ALLOWED_DOMAINS || 'du.ac.bd')
+      .split(',')
+      .map((domain) => domain.trim().toLowerCase().replace(/^@/, ''))
+      .filter(Boolean),
+    hostedDomain: (env.GOOGLE_HOSTED_DOMAIN || '').trim().toLowerCase(),
+  }),
   rateLimit: Object.freeze({
     disabled:
       env.RATE_LIMIT_DISABLED === '1' ||
@@ -73,6 +103,10 @@ export const config = Object.freeze({
         min: 1000,
       }),
       max: readInt('REGISTER_RATE_LIMIT_MAX', 10, { min: 1 }),
+    }),
+    adminLogin: Object.freeze({
+      // Deliberately tighter than member login: 8 attempts per 15 minutes.
+      max: readInt('ADMIN_RATE_LIMIT_MAX', 8, { min: 1 }),
     }),
     write: Object.freeze({
       windowMs: readInt('WRITE_RATE_LIMIT_WINDOW_MS', 60 * 1000, {

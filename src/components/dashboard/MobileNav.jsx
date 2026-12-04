@@ -1,10 +1,9 @@
 import { MAIN_NAV } from './shared'
-import { ShieldCheck } from 'lucide-react'
 
-export default function MobileNav({ activeView, onView, user }) {
+export default function MobileNav({ activeView, onView }) {
   return (
     <nav className="mobile-nav" aria-label="Mobile navigation">
-      {[...MAIN_NAV, ...(user?.role === 'admin' ? [{ id: 'role-requests', label: 'Role Requests', icon: ShieldCheck }] : [])].map((item) => {
+      {MAIN_NAV.map((item) => {
         const Icon = item.icon
         return (
           <button
@@ -15,7 +14,7 @@ export default function MobileNav({ activeView, onView, user }) {
             aria-current={activeView === item.id ? 'page' : undefined}
           >
             <Icon size={18} />
-            <span>{item.id === 'role-requests' ? 'Review' : item.label === 'My Profile' ? 'Profile' : item.label}</span>
+            <span>{item.label === 'My Profile' ? 'Profile' : item.label}</span>
           </button>
         )
       })}

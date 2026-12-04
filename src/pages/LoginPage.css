@@ -1082,24 +1082,23 @@ button.signup-link {
   cursor: pointer;
 }
 
-.demo-hint {
+.sso-foot {
   margin: 0.75rem 0 0;
   font-size: 0.72rem;
-  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.62);
 }
 
-.demo-hint button {
-  padding: 0;
-  border: 0;
-  font: inherit;
-  font-weight: 700;
-  color: #fcd34d;
-  background: none;
-  cursor: pointer;
+.sso:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
 }
 
-.demo-hint button:hover {
-  color: var(--pop-gold);
+.sso:disabled:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  transform: none;
 }
 
 #join-name {

@@ -115,7 +115,6 @@ export async function seed() {
   if (rows[0].count > 0) return false
 
   const demo = hashPassword('campus1234')
-  const admin = hashPassword('admin1234')
 
   return transaction(async (client) => {
     // Re-check inside the transaction so two concurrent first boots cannot
@@ -133,7 +132,6 @@ export async function seed() {
       ['Alex Rivera', 'alex@du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE junior · study group organizer', null, 'verified'],
       ['Maya Chen', 'maya@du.ac.bd', demo, 'student', 'University of Dhaka', 'Design + HCI, class of 2027', null, 'verified'],
       ['Dan Osei', 'dan@du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE senior, backend curious', null, 'verified'],
-      ['Campus Admin', 'admin@du.ac.bd', admin, 'admin', 'University of Dhaka', 'Platform verification team', null, 'verified'],
       ['Ife Adeyemi', 'ife@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Data scientist, Dhaka', 'Data Science, SQL, Careers', 'pending'],
     ]
 

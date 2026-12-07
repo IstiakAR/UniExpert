@@ -16,6 +16,10 @@ import {
   verifyPassword,
 } from './auth.js'
 import { attachAdminStatic, createAdminRouter } from './admin-routes.js'
+import { registerOtpRoutes } from './otp.js'
+import { attachTagsToPost, cleanTagList, DOMAIN_IDS, registerTagRoutes } from './tags.js'
+import { registerHelpRoutes } from './help.js'
+import { registerNotificationAndReportRoutes } from './notifications.js'
 import { config } from './config.js'
 import {
   STATE_COOKIE,
@@ -267,6 +271,13 @@ async function listPosts(viewerId) {
             users.campus AS author_campus,
             (SELECT COUNT(*)::int FROM post_comments
               WHERE post_id = posts.id AND deleted_at IS NULL) AS comment_count,
+            COALESCE(
+              (SELECT ARRAY_AGG(t.slug ORDER BY t.slug)
+               FROM post_tags pt
+               JOIN tags t ON t.id = pt.tag_id
+               WHERE pt.post_id = posts.id),
+              ARRAY[]::text[]
+            ) AS post_tags,
             EXISTS(
               SELECT 1 FROM post_reactions
               WHERE post_id = posts.id AND user_id = $1
@@ -283,6 +294,8 @@ async function listPosts(viewerId) {
     id: row.id,
     body: row.body,
     tag: row.tag,
+    domain: row.domain || null,
+    tags: Array.isArray(row.post_tags) ? row.post_tags : [],
     media: Array.isArray(row.media) ? row.media : [],
     createdAt: row.created_at,
     likes: row.like_count,
@@ -533,6 +546,11 @@ export function createApp() {
       email,
     ])
     const user = rows[0]
+    if (user && user.role !== 'admin' && user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+      const mins = Math.max(1, Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000))
+      return fail(res, 429, `Too many failed attempts. Account locked for ${mins} minute(s).`)
+    }
+
     // Admin accounts have no place in the member app; they sign in at /admin
     // and get a different cookie. Same generic error so nothing leaks.
     if (
@@ -540,7 +558,28 @@ export function createApp() {
       user.role === 'admin' ||
       !verifyPassword(password, user.password_hash)
     ) {
+      if (user && user.role !== 'admin') {
+        const nextAttempts = (user.failed_login_attempts || 0) + 1
+        if (nextAttempts >= 5) {
+          await query(
+            `UPDATE users SET failed_login_attempts = 0, locked_until = NOW() + interval '15 minutes' WHERE id = $1`,
+            [user.id],
+          )
+        } else {
+          await query(
+            `UPDATE users SET failed_login_attempts = $1 WHERE id = $2`,
+            [nextAttempts, user.id],
+          )
+        }
+      }
       return fail(res, 401, 'Wrong email or password — try again.')
+    }
+
+    if (user.failed_login_attempts > 0 || user.locked_until) {
+      await query(
+        `UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1`,
+        [user.id],
+      )
     }
 
     // "Remember me" controls whether the cookie outlives the browser session.
@@ -571,6 +610,8 @@ export function createApp() {
   // Standard OIDC authorization-code flow with PKCE. The state, nonce and
   // verifier live in one short-lived signed cookie; everything the flow needs
   // is verified on the callback before a session is created.
+
+  registerOtpRoutes(app, { route, authLimiter: loginLimiter })
 
   app.get('/api/auth/google/config', (_req, res) => {
     res.json({
@@ -879,6 +920,15 @@ export function createApp() {
     res.json({ experts })
   }))
 
+  // ---------- Domains & Tags ----------
+
+  registerTagRoutes(app, { route, requireAuth, writeLimiter })
+
+  // ---------- Help Q&A System ----------
+
+  registerHelpRoutes(app, { route, requireAuth, writeLimiter })
+  registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter })
+
   // ---------- Posts ----------
 
   app.get('/api/posts', route(async (req, res) => {
@@ -889,6 +939,9 @@ export function createApp() {
     const body = asString(req.body?.body).trim()
     const tag =
       asString(req.body?.tag).trim().slice(0, 24) || 'General'
+    const rawDomain = asString(req.body?.domain).trim().toLowerCase()
+    const domain = DOMAIN_IDS.has(rawDomain) ? rawDomain : null
+    const tagSlugs = cleanTagList(req.body?.tags)
     const media = cleanPostMedia(req.body?.media || [])
 
     if (media === null) return fail(res, 400, 'Keep post attachments under 10 MB total and attach up to four files.')
@@ -899,10 +952,13 @@ export function createApp() {
 
     const storedMedia = await persistPostMedia(media)
 
-    await query(
-      'INSERT INTO posts (author_id, body, tag, media) VALUES ($1, $2, $3, $4)',
-      [req.user.id, body, tag, JSON.stringify(storedMedia)],
+    const inserted = await query(
+      'INSERT INTO posts (author_id, body, tag, domain, media) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [req.user.id, body, tag, domain, JSON.stringify(storedMedia)],
     )
+    if (tagSlugs.length > 0 && inserted.rows[0]?.id) {
+      await attachTagsToPost(inserted.rows[0].id, domain, tagSlugs, req.user.id)
+    }
     res.status(201).json({ posts: await listPosts(req.user.id) })
   }))
 

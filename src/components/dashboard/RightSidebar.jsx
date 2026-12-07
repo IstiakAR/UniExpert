@@ -46,10 +46,15 @@ export default function RightSidebar({
     .slice(0, 3)
 
   const newest = (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-  const events = posts.filter((post) => post.tag === 'Events').sort(newest).slice(0, 2)
+  const events = posts
+    .filter((post) => post.domain === 'campus-life' || post.tag === 'Events' || (post.tags || []).includes('event'))
+    .sort(newest)
+    .slice(0, 2)
   const careers = posts
     .filter((post) =>
-      ['Internships', 'Jobs', 'Careers', 'Research'].includes(post.tag),
+      ['career', 'higher-studies'].includes(post.domain) ||
+      ['Internships', 'Jobs', 'Careers', 'Research'].includes(post.tag) ||
+      (post.tags || []).some((t) => ['job', 'internship', 'scholarship'].includes(t)),
     )
     .sort((a, b) => trendingScore(b) - trendingScore(a))
     .slice(0, 2)
@@ -65,17 +70,17 @@ export default function RightSidebar({
     category: null,
   }
 
-  if (category === 'events') {
+  if (category === 'campus-life') {
     context = {
-      title: 'Events',
+      title: 'Campus Life & Events',
       icon: CalendarDays,
       rows: events,
-      empty: 'No event posts yet.',
-      category: 'events',
+      empty: 'No campus life or event posts yet.',
+      category: 'campus-life',
     }
-  } else if (['internships', 'jobs', 'opportunities'].includes(category)) {
+  } else if (['career', 'higher-studies'].includes(category)) {
     context = {
-      title: 'Career Opportunities',
+      title: 'Career & Higher Studies',
       icon: BriefcaseBusiness,
       rows: careers,
       empty: 'No opportunity posts yet.',

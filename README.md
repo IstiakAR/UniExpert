@@ -361,3 +361,61 @@ and set `TRUST_PROXY=1` only when a trusted proxy is in front.
   Postgres FTS or a search service.
 - Messaging is a browser-local preview. There is no message API, delivery,
   read state, or unread count, and clearing site data erases the threads.
+
+---
+
+## Recent Updates
+
+### 1. Email OTP & Forgot Password (Nodemailer + Gmail SMTP)
+- **Database Migration:** Added `server/migrations/010_otp_codes.sql` (`otp_codes` table for 6-digit hashed OTPs with 10-minute TTL, 60-second resend cooldown, and 5-attempt limit).
+- **SMTP Mailer:** Added `server/mailer.js` using `nodemailer` with Gmail App Password (`SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` in `.env`, with console fallback when unset).
+- **API Routes (`server/otp.js`):**
+  - `POST /api/auth/otp/send` — sends a 6-digit registration verification code.
+  - `POST /api/auth/otp/verify` — verifies the 6-digit code.
+  - `POST /api/auth/forgot-password` — sends a 6-digit password reset code.
+  - `POST /api/auth/reset-password` — verifies code, updates password, and revokes all existing user sessions.
+- **UI (`src/pages/LoginPage.jsx`):** Added inline Email OTP verification during registration (with 60s resend countdown) and a full Forgot Password reset flow.
+- **Tests:** Added `test/otp.test.js` covering OTP issuance, 60s cooldown, verification, password reset, and session revocation.
+
+### 2. Docker & Windows Dev Ergonomics
+- Added `docker-compose.yml` (PostgreSQL 17 + pgAdmin 4), `Dockerfile`, and `.dockerignore`.
+- Updated `server/dev.mjs` for Windows Node.js v22 compatibility (`shell: true`) and automatic local portable PostgreSQL startup when installed.
+
+### 3. Dynamic 3D & Hover UI Enhancements
+- **3D Login Showcase (`src/components/CampusIllustration.jsx` & `src/pages/LoginPage.css`):** Interactive mouse-tracking 3D stage with dual orbiting holographic rings, volumetric pedestal, levitating graduation cap, floating 3D campus badges, and 3D tilt on the glass login card.
+- **Floating Dock (`src/components/dashboard/FloatingDock.jsx`):** Glassmorphic quick-navigation dock at the bottom of the dashboard with slow, smooth hover lift and tooltips.
+- **Card & Hover Polish (`src/pages/DashboardPage.css`):** Added smooth slow hover elevation and refined rounded card styling across feed posts, sidebar cards, groups, mentors, and all profile cards.
+
+### 4. 6 Domains & `#Tag` System (Feature Plan Phases 1–2)
+- **Database Migration:** Added `server/migrations/011_domains_and_tags.sql` (`tags`, `post_tags`, `tag_follows`, and `posts.domain`), seeded with canonical tags across all 6 domains (`Academics`, `Career`, `Higher Studies`, `Skills & Projects`, `Community`, `Campus Life`).
+- **Backend API (`server/tags.js`):**
+  - `GET /api/domains` — returns the 6 domains with tag counts.
+  - `GET /api/tags?domain=...&q=...` — `#` autocomplete search.
+  - `POST /api/tags` — creates new tags under a domain.
+  - `GET /api/tags/:slug` & `POST /api/tags/:slug/follow` — Tag Page data (posts, follower count, verified experts) and follow/unfollow toggle.
+- **UI (`src/components/dashboard/Composer.jsx`, `FeedView.jsx`, `PostCard.jsx`, `TagView.jsx`, `RightSidebar.jsx`):**
+  - Top Bar updated to the 6 domains, domain pages include clickable tag filter chips and `Hot / New / Top` sorting, Composer supports domain selection and `#` tag autocomplete (1–5 tags), and clicking any `#tag` opens its Tag Page.
+- **Tests:** Added `test/tags.test.js` (2/2 passing).
+
+### 5. Help System: Ask, My Questions & Help Inbox (Feature Plan Phase 3)
+- **Database Migration:** Added `server/migrations/012_help_system.sql` (`help_questions`, `help_question_tags`, `help_answers`, `help_skips`, `user_expertise_tags`).
+- **Backend API (`server/help.js`):**
+  - `GET /api/help/similar` — surfaces similar answered/solved questions before asking.
+  - `POST /api/help/questions` & `GET /api/help/questions/mine` — ask tagged questions (all matching experts or a specific expert) and track `Open → Answered → Solved`.
+  - `GET /api/help/inbox` — routes matching open questions to verified alumni/experts.
+  - `POST /api/help/questions/:id/answers`, `/skip`, and `/accept` — answer (with optional mentorship offer), skip from inbox, and accept one answer to mark `Solved`.
+- **UI (`src/components/dashboard/HelpView.jsx`, `FloatingDock.jsx`, `shared.js`):** Added the **Help** view (`Ask`, `My Questions`, `Help Inbox`) to the sidebar and Floating Dock.
+- **Tests:** Added `test/help.test.js` (passing).
+
+### 6. Security, Community & Admin Governance (Feature Plan Phases 4–5)
+- **Database Migration:** Added `server/migrations/013_lockout_reports_notifications.sql` (`users.failed_login_attempts`, `users.locked_until`, and `reports` table).
+- **15-Minute Login Lockout (`server/app.js`):** Automatically locks an account for 15 minutes after 5 consecutive failed login attempts and resets counters on successful login.
+- **Live Notifications & Content Reporting (`server/notifications.js`, `Header.jsx`, `PostCard.jsx`):**
+  - `GET /api/notifications` & `POST /api/notifications/read` power the Header bell popover with unread count badge and automatic alerts for verification status updates, per-tag expertise decisions, Help Inbox answers, and solved questions.
+  - `POST /api/reports` lets members flag inappropriate posts from any post card.
+- **Home Feed Mode (`FeedView.jsx` & `DashboardPage.jsx`):** Added **For You / All University** toggle on the Home feed.
+- **Admin Console (`server/admin-routes.js` & `admin/app.js`):**
+  - **Tag Management tab:** Approve pending tags, merge duplicate tags into a canonical tag (re-linking posts, help questions, follows, and expertise), or delete unused tags.
+  - **Reports & Moderation tab:** Review flagged posts/questions and either remove offending content & resolve or dismiss.
+  - **Verification & Expertise:** `PATCH /admin/api/users/:id/status` supports a `reason` and notifies the member; added `/admin/api/expertise-tags` for per-tag expertise verification.
+- **Tests:** Added `test/phase45.test.js` (2/2 passing; total new suites: 7/7 passing, 0 failures).

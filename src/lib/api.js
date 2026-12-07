@@ -31,7 +31,6 @@ async function request(path, { method = 'GET', body } = {}) {
 
 export const api = {
   me: () => request('/api/auth/me'),
-  // Whether the server has Google sign-in configured.
   googleConfig: () => request('/api/auth/google/config'),
   updateProfile: (profile) =>
     request('/api/profile', { method: 'PUT', body: profile }),
@@ -42,12 +41,39 @@ export const api = {
     }),
   register: (payload) =>
     request('/api/auth/register', { method: 'POST', body: payload }),
+  sendOtp: (email) =>
+    request('/api/auth/otp/send', { method: 'POST', body: { email } }),
+  verifyOtp: (email, code) =>
+    request('/api/auth/otp/verify', { method: 'POST', body: { email, code } }),
+  forgotPassword: (email) =>
+    request('/api/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (email, code, newPassword) =>
+    request('/api/auth/reset-password', {
+      method: 'POST',
+      body: { email, code, newPassword },
+    }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
 
   stats: () => request('/api/stats'),
+  domains: () => request('/api/domains'),
+  searchTags: (domain = '', q = '') => {
+    const params = new URLSearchParams()
+    if (domain && domain !== 'all') params.set('domain', domain)
+    if (q) params.set('q', q)
+    const qs = params.toString()
+    return request(`/api/tags${qs ? `?${qs}` : ''}`)
+  },
+  createTag: (label, domain) =>
+    request('/api/tags', { method: 'POST', body: { label, domain } }),
+  tagPage: (slug) => request(`/api/tags/${encodeURIComponent(slug)}`),
+  toggleTagFollow: (slug) =>
+    request(`/api/tags/${encodeURIComponent(slug)}/follow`, { method: 'POST' }),
   posts: () => request('/api/posts'),
-  createPost: (body, tag, media = []) =>
-    request('/api/posts', { method: 'POST', body: { body, tag, media } }),
+  createPost: (body, tag, media = [], domain = null, tags = []) =>
+    request('/api/posts', {
+      method: 'POST',
+      body: { body, tag, media, domain, tags },
+    }),
   editPost: (id, body) =>
     request(`/api/posts/${id}`, { method: 'PUT', body: { body } }),
   likePost: (id) => request(`/api/posts/${id}/like`, { method: 'POST' }),
@@ -59,7 +85,6 @@ export const api = {
   myRoleChangeRequest: () => request('/api/role-change-requests/mine'),
   createRoleChangeRequest: (requestedRole, evidence) =>
     request('/api/role-change-requests', { method: 'POST', body: { requestedRole, evidence } }),
-  // Mentorship. Browsing mentors is public; requests need a session.
   experts: (query = '') =>
     request(`/api/experts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   requests: () => request('/api/requests'),
@@ -67,4 +92,33 @@ export const api = {
     request('/api/requests', { method: 'POST', body: { expertId, message } }),
   respondToRequest: (id, status) =>
     request(`/api/requests/${id}`, { method: 'PATCH', body: { status } }),
+
+  similarHelp: (domain = '', q = '') => {
+    const params = new URLSearchParams()
+    if (domain) params.set('domain', domain)
+    if (q) params.set('q', q)
+    return request(`/api/help/similar?${params.toString()}`)
+  },
+  askHelp: (payload) =>
+    request('/api/help/questions', { method: 'POST', body: payload }),
+  myHelpQuestions: () => request('/api/help/questions/mine'),
+  helpInbox: () => request('/api/help/inbox'),
+  answerHelp: (id, body, offerMentorship = false) =>
+    request(`/api/help/questions/${id}/answers`, {
+      method: 'POST',
+      body: { body, offerMentorship },
+    }),
+  skipHelp: (id) =>
+    request(`/api/help/questions/${id}/skip`, { method: 'POST' }),
+  acceptHelpAnswer: (id, answerId) =>
+    request(`/api/help/questions/${id}/accept`, {
+      method: 'POST',
+      body: { answerId },
+    }),
+
+  notifications: () => request('/api/notifications'),
+  markNotificationsRead: (id = null) =>
+    request('/api/notifications/read', { method: 'POST', body: id ? { id } : {} }),
+  reportContent: (targetType, targetId, reason) =>
+    request('/api/reports', { method: 'POST', body: { targetType, targetId, reason } }),
 }

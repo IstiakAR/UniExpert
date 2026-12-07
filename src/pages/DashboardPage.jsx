@@ -4,13 +4,16 @@ import { api } from '../lib/api'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
 import GroupsView from '../components/dashboard/GroupsView'
+import HelpView from '../components/dashboard/HelpView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
 import MentorshipView from '../components/dashboard/MentorshipView'
 import MessengerView from '../components/dashboard/MessengerView'
 import MobileNav from '../components/dashboard/MobileNav'
+import FloatingDock from '../components/dashboard/FloatingDock'
 import ProfileView from '../components/dashboard/ProfileView'
 import RightSidebar from '../components/dashboard/RightSidebar'
+import TagView from '../components/dashboard/TagView'
 import {
   CATEGORIES,
   categoryForTag,
@@ -32,6 +35,9 @@ export default function DashboardPage({
   const [posts, setPosts] = useState([])
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
+  const [activeTagSlug, setActiveTagSlug] = useState('')
+  const [domainFilterTag, setDomainFilterTag] = useState('')
+  const [feedMode, setFeedMode] = useState('for-you')
   const [sort, setSort] = useState('new')
   const [openThreadId, setOpenThreadId] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
@@ -104,12 +110,21 @@ export default function DashboardPage({
 
   function openCategory(next) {
     setCategory(next)
+    setDomainFilterTag('')
+    setActiveTagSlug('')
     setView('home')
     setOpenThreadId(null)
   }
 
-  // A post tag is a topic inside a category, so tags only ever open a category.
   function openTag(tag) {
+    const clean = String(tag || '').trim().replace(/^#+/, '').toLowerCase()
+    if (clean && !String(tag).includes(' ')) {
+      setActiveTagSlug(clean)
+      setView('tag')
+      setOpenThreadId(null)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
     openCategory(categoryForTag(tag))
   }
 
@@ -124,8 +139,8 @@ export default function DashboardPage({
     })
   }
 
-  async function handleCreatePost(body, tag, media = []) {
-    const data = await api.createPost(body, tag, media)
+  async function handleCreatePost(body, tag, media = [], domain = null, tags = []) {
+    const data = await api.createPost(body, tag, media, domain, tags)
     setPosts(data.posts)
     setNotice('Your post is live in the University of Dhaka feed.')
   }
@@ -193,6 +208,17 @@ export default function DashboardPage({
     return data.comments
   }
 
+  async function handleReport(post) {
+    const reason = window.prompt('Why are you reporting this post? (e.g. spam, harassment, off-topic)')
+    if (!reason || reason.trim().length < 4) return
+    try {
+      await api.reportContent('post', post.id, reason.trim())
+      setNotice('Report submitted to moderators.')
+    } catch (err) {
+      setNotice(err.message)
+    }
+  }
+
   function handleBookmark(id) {
     setBookmarks((prev) => {
       const saved = prev.includes(id)
@@ -229,18 +255,22 @@ export default function DashboardPage({
       : posts
   const activeCategory = CATEGORIES.find((item) => item.id === category)
   const allowedTags = activeCategory?.tags ?? null
+  const allowedHashtags = activeCategory?.hashtags ?? []
   const feedPosts = basePosts.filter(
     (post) =>
-      (!allowedTags || allowedTags.includes(post.tag || 'General')) &&
+      (category === 'all' ||
+        post.domain === category ||
+        (post.tags || []).some((t) => allowedHashtags.includes(t)) ||
+        (!post.domain && (!allowedTags || allowedTags.includes(post.tag || 'General')))) &&
       (!needle ||
-        [post.body, post.author?.name, post.tag]
+        [post.body, post.author?.name, post.tag, ...(post.tags || [])]
           .filter(Boolean)
           .some((field) => field.toLowerCase().includes(needle))),
   )
 
   const interests = profile.interests || []
   const interestFeedActive =
-    view === 'home' && category === 'all' && interests.length > 0
+    view === 'home' && category === 'all' && feedMode === 'for-you' && interests.length > 0
   const interestFeedPosts = feedPosts
 
   const recentPosts = sortPosts(posts, 'new').slice(0, 4)
@@ -266,6 +296,7 @@ export default function DashboardPage({
     onBookmark: handleBookmark,
     onShare: handleShare,
     onOpenTag: openTag,
+    onReport: handleReport,
     onOpenThreadChange: setOpenThreadId,
   }
 
@@ -330,6 +361,8 @@ export default function DashboardPage({
               <span className="spinner" />
               Loading your campus feed…
             </div>
+          ) : view === 'help' ? (
+            <HelpView user={profile} />
           ) : view === 'groups' ? (
             <GroupsView
               term={query}
@@ -337,6 +370,14 @@ export default function DashboardPage({
                 openCategory(next)
                 window.scrollTo({ top: 0, behavior: 'smooth' })
               }}
+            />
+          ) : view === 'tag' && activeTagSlug ? (
+            <TagView
+              key={activeTagSlug}
+              {...postActions}
+              slug={activeTagSlug}
+              user={profile}
+              onBack={() => openView('home')}
             />
           ) : view === 'bookmarks' ? (
             <BookmarksView
@@ -368,6 +409,10 @@ export default function DashboardPage({
               term={query}
               view={view}
               category={category}
+              selectedTag={domainFilterTag}
+              onSelectTag={setDomainFilterTag}
+              feedMode={feedMode}
+              onFeedMode={setFeedMode}
               interests={interestFeedActive ? interests : []}
               sort={sort}
               onSort={setSort}
@@ -388,6 +433,7 @@ export default function DashboardPage({
       </div>
 
       <MobileNav activeView={view} onView={openView} user={profile} />
+      <FloatingDock activeView={view} onView={openView} bookmarkCount={bookmarks.length} />
 
       {notice && (
         <div className="toast" role="status">

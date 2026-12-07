@@ -32,3 +32,8 @@ dist-ssr
 *.sw?
 .freebuff/*
 .openchamber/*
+
+# Local Docker setup (kept out of Git)
+Dockerfile
+docker-compose.yml
+.dockerignore

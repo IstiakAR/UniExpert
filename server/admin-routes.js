@@ -19,6 +19,7 @@ import { config } from './config.js'
 import { pool, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, parseId } from './validation.js'
+import { createNotification } from './notifications.js'
 
 const adminLoginLimiter = createRateLimiter({
   name: 'admin-login',
@@ -413,18 +414,24 @@ export function createAdminRouter() {
   router.patch('/users/:id/status', requireAdmin, userAction(async (req, res) => {
     const id = parseId(req.params.id)
     const status = asString(req.body?.status)
+    const reason = asString(req.body?.reason).trim().slice(0, 300)
     if (!id || !['verified', 'rejected', 'pending'].includes(status)) {
       return fail(res, 400, 'Pick a valid user status.')
     }
 
-    // The last admin cannot be demoted by changing their own status.
     const { rows } = await query(
       `UPDATE users SET status = $1, updated_at = now() WHERE id = $2
        RETURNING id, name, email, role, campus, department, status, created_at`,
       [status, id],
     )
     if (!rows[0]) return fail(res, 404, 'No such user.')
-    audit(req, 'admin.user.status', { target: `user:${id}`, detail: { status } })
+    await createNotification({
+      userId: id,
+      kind: 'verification_update',
+      subjectId: id,
+      payload: { status, reason: reason || null },
+    })
+    audit(req, 'admin.user.status', { target: `user:${id}`, detail: { status, reason: reason || undefined } })
     res.json({ user: shapeAdminUser(rows[0]) })
   }))
 
@@ -621,6 +628,160 @@ export function createAdminRouter() {
     } finally {
       client.release()
     }
+  }))
+
+
+  // ---------- Tag Management (Approve / Merge / Delete) ----------
+
+  router.get('/tags', requireAdmin, route(async (_req, res) => {
+    const { rows } = await query(`
+      SELECT t.id, t.slug, t.label, t.domain, t.status, t.created_at,
+             COUNT(DISTINCT pt.post_id)::int AS post_count,
+             COUNT(DISTINCT hqt.question_id)::int AS question_count
+      FROM tags t
+      LEFT JOIN post_tags pt ON pt.tag_id = t.id
+      LEFT JOIN help_question_tags hqt ON hqt.tag_id = t.id
+      GROUP BY t.id
+      ORDER BY (t.status = 'pending') DESC, post_count DESC, t.slug ASC
+    `)
+    res.json({ tags: rows })
+  }))
+
+  router.patch('/tags/:id', requireAdmin, userAction(async (req, res) => {
+    const id = parseId(req.params.id)
+    const status = asString(req.body?.status)
+    if (!id || !['approved', 'pending'].includes(status)) {
+      return fail(res, 400, 'Valid tag id and status are required.')
+    }
+    const { rows } = await query(
+      `UPDATE tags SET status = $1 WHERE id = $2 RETURNING *`,
+      [status, id],
+    )
+    if (!rows[0]) return fail(res, 404, 'Tag not found.')
+    audit(req, 'admin.tag.status', { target: `tag:${id}`, detail: { status } })
+    res.json({ tag: rows[0] })
+  }))
+
+  router.post('/tags/merge', requireAdmin, userAction(async (req, res) => {
+    const sourceId = parseId(req.body?.sourceTagId)
+    const targetId = parseId(req.body?.targetTagId)
+    if (!sourceId || !targetId || sourceId === targetId) {
+      return fail(res, 400, 'Choose two different tags to merge.')
+    }
+    const merged = await transaction(async (client) => {
+      const check = await client.query(`SELECT id FROM tags WHERE id IN ($1, $2)`, [sourceId, targetId])
+      if (check.rowCount < 2) return false
+      await client.query(`INSERT INTO post_tags (post_id, tag_id) SELECT post_id, $2 FROM post_tags WHERE tag_id = $1 ON CONFLICT DO NOTHING`, [sourceId, targetId])
+      await client.query(`INSERT INTO help_question_tags (question_id, tag_id) SELECT question_id, $2 FROM help_question_tags WHERE tag_id = $1 ON CONFLICT DO NOTHING`, [sourceId, targetId])
+      await client.query(`INSERT INTO tag_follows (user_id, tag_id) SELECT user_id, $2 FROM tag_follows WHERE tag_id = $1 ON CONFLICT DO NOTHING`, [sourceId, targetId])
+      await client.query(`INSERT INTO user_expertise_tags (user_id, tag_id, status, reason, verified_by) SELECT user_id, $2, status, reason, verified_by FROM user_expertise_tags WHERE tag_id = $1 ON CONFLICT DO NOTHING`, [sourceId, targetId])
+      await client.query(`DELETE FROM tags WHERE id = $1`, [sourceId])
+      return true
+    })
+    if (!merged) return fail(res, 404, 'One or both tags were not found.')
+    audit(req, 'admin.tag.merge', { target: `tag:${targetId}`, detail: { sourceId, targetId } })
+    res.json({ ok: true })
+  }))
+
+  router.delete('/tags/:id', requireAdmin, userAction(async (req, res) => {
+    const id = parseId(req.params.id)
+    if (!id) return fail(res, 400, 'Invalid tag id.')
+    const deleted = await query(`DELETE FROM tags WHERE id = $1 RETURNING id, slug`, [id])
+    if (!deleted.rows[0]) return fail(res, 404, 'Tag not found.')
+    audit(req, 'admin.tag.delete', { target: `tag:${id}`, detail: { slug: deleted.rows[0].slug } })
+    res.json({ ok: true })
+  }))
+
+  // ---------- Per-Tag Expertise Verification ----------
+
+  router.get('/expertise-tags', requireAdmin, route(async (_req, res) => {
+    const { rows } = await query(`
+      SELECT uet.user_id, uet.tag_id, uet.status, uet.reason, uet.updated_at,
+             u.name AS user_name, u.email AS user_email, u.role AS user_role,
+             t.slug AS tag_slug, t.label AS tag_label, t.domain AS tag_domain
+      FROM user_expertise_tags uet
+      JOIN users u ON u.id = uet.user_id
+      JOIN tags t ON t.id = uet.tag_id
+      ORDER BY (uet.status = 'pending') DESC, uet.updated_at DESC
+    `)
+    res.json({ items: rows })
+  }))
+
+  router.patch('/expertise-tags', requireAdmin, userAction(async (req, res) => {
+    const userId = parseId(req.body?.userId)
+    const tagId = parseId(req.body?.tagId)
+    const status = asString(req.body?.status)
+    const reason = asString(req.body?.reason).trim().slice(0, 300)
+    if (!userId || !tagId || !['verified', 'rejected', 'revoked', 'pending'].includes(status)) {
+      return fail(res, 400, 'Valid userId, tagId, and status are required.')
+    }
+    const { rows } = await query(
+      `INSERT INTO user_expertise_tags (user_id, tag_id, status, reason, verified_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (user_id, tag_id)
+       DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, verified_by = EXCLUDED.verified_by, updated_at = NOW()
+       RETURNING *`,
+      [userId, tagId, status, reason || null, req.adminUser.id],
+    )
+    await createNotification({
+      userId,
+      kind: 'expertise_verification',
+      subjectId: tagId,
+      payload: { status, reason: reason || null },
+    })
+    audit(req, 'admin.expertise_tag.update', { target: `user:${userId}:tag:${tagId}`, detail: { status } })
+    res.json({ item: rows[0] })
+  }))
+
+  // ---------- Reports & Moderation ----------
+
+  router.get('/reports', requireAdmin, route(async (_req, res) => {
+    const { rows } = await query(`
+      SELECT r.*, u.name AS reporter_name, u.email AS reporter_email,
+             p.body AS post_body, hq.title AS question_title
+      FROM reports r
+      JOIN users u ON u.id = r.reporter_id
+      LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
+      LEFT JOIN help_questions hq ON r.target_type = 'question' AND hq.id = r.target_id
+      ORDER BY (r.status = 'open') DESC, r.id DESC
+      LIMIT 100
+    `)
+    res.json({ reports: rows })
+  }))
+
+  router.patch('/reports/:id', requireAdmin, userAction(async (req, res) => {
+    const id = parseId(req.params.id)
+    const decision = asString(req.body?.decision)
+    const removeContent = Boolean(req.body?.removeContent)
+    const note = asString(req.body?.note).trim().slice(0, 300)
+    if (!id || !['resolved', 'dismissed'].includes(decision)) {
+      return fail(res, 400, 'Valid report id and decision are required.')
+    }
+
+    const updated = await transaction(async (client) => {
+      const rRes = await client.query(`SELECT * FROM reports WHERE id = $1 FOR UPDATE`, [id])
+      const report = rRes.rows[0]
+      if (!report) return null
+      if (decision === 'resolved' && removeContent) {
+        if (report.target_type === 'post') {
+          await client.query(`UPDATE posts SET deleted_at = NOW() WHERE id = $1`, [report.target_id])
+        } else if (report.target_type === 'question') {
+          await client.query(`DELETE FROM help_questions WHERE id = $1`, [report.target_id])
+        }
+      }
+      const resRow = await client.query(
+        `UPDATE reports
+         SET status = $1, resolution_note = $2, resolved_by = $3, resolved_at = NOW()
+         WHERE id = $4
+         RETURNING *`,
+        [decision, note || null, req.adminUser.id, id],
+      )
+      return resRow.rows[0]
+    })
+
+    if (!updated) return fail(res, 404, 'Report not found.')
+    audit(req, 'admin.report.decision', { target: `report:${id}`, detail: { decision, removeContent } })
+    res.json({ report: updated })
   }))
 
   // Unknown console endpoints answer in JSON, never with the HTML shell.

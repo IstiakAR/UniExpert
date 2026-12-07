@@ -1,16 +1,63 @@
-import { useRef, useState } from 'react'
-import { Image as ImageIcon, Send, Trash2, Video } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Hash, Image as ImageIcon, Plus, Send, Trash2, Video, X } from 'lucide-react'
+import { api } from '../../lib/api'
 import Avatar from './Avatar'
-import { TAGS } from './shared'
+import { DOMAIN_OPTIONS } from './shared'
 
-export default function Composer({ user, defaultTag, onCreate }) {
+export default function Composer({ user, defaultDomain, defaultTag, onCreate }) {
   const imageRef = useRef(null)
   const videoRef = useRef(null)
   const [body, setBody] = useState('')
-  const [tag, setTag] = useState(defaultTag || 'General')
+  const [domain, setDomain] = useState(
+    DOMAIN_OPTIONS.some((d) => d.id === defaultDomain) ? defaultDomain : 'academics',
+  )
+  const [selectedTags, setSelectedTags] = useState([])
+  const [tagInput, setTagInput] = useState('')
+  const [suggestions, setSuggestions] = useState([])
   const [media, setMedia] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const clean = tagInput.trim().replace(/^#+/, '').toLowerCase()
+    let alive = true
+    api.searchTags(domain, clean)
+      .then((res) => {
+        if (alive) setSuggestions(res.tags || [])
+      })
+      .catch(() => {
+        if (alive) setSuggestions([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [domain, tagInput])
+
+  function addTag(slug) {
+    const clean = String(slug || '').trim().toLowerCase().replace(/^#+/, '').replace(/[^a-z0-9_-]/g, '')
+    if (!clean || selectedTags.includes(clean)) return
+    if (selectedTags.length >= 5) {
+      setError('You can add up to 5 tags per post.')
+      return
+    }
+    setError('')
+    setSelectedTags((prev) => [...prev, clean])
+    setTagInput('')
+  }
+
+  async function createAndAddTag() {
+    const clean = tagInput.trim().toLowerCase().replace(/^#+/, '').replace(/[^a-z0-9_-]/g, '')
+    if (clean.length < 2) {
+      setError('Tag must be at least 2 characters.')
+      return
+    }
+    try {
+      const res = await api.createTag(clean, domain)
+      addTag(res.tag?.slug || clean)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
@@ -18,9 +65,13 @@ export default function Composer({ user, defaultTag, onCreate }) {
     setBusy(true)
     setError('')
     try {
-      await onCreate(body.trim(), tag, media)
+      const domainLabel = DOMAIN_OPTIONS.find((d) => d.id === domain)?.label || defaultTag || 'General'
+      const legacyTag = selectedTags[0] ? `#${selectedTags[0]}` : domainLabel
+      await onCreate(body.trim(), legacyTag, media, domain, selectedTags)
       setBody('')
       setMedia([])
+      setSelectedTags([])
+      setTagInput('')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -73,6 +124,10 @@ export default function Composer({ user, defaultTag, onCreate }) {
     }
   }
 
+  const cleanQuery = tagInput.trim().toLowerCase().replace(/^#+/, '').replace(/[^a-z0-9_-]/g, '')
+  const availableSuggestions = suggestions.filter((s) => !selectedTags.includes(s.slug))
+  const exactMatch = suggestions.some((s) => s.slug === cleanQuery)
+
   return (
     <form className="composer" onSubmit={submit}>
       <div className="composer-head">
@@ -84,11 +139,74 @@ export default function Composer({ user, defaultTag, onCreate }) {
       <textarea
         value={body}
         onChange={(event) => setBody(event.target.value)}
-        placeholder="Ask a question, share an opportunity, start a study group…"
+        placeholder="Ask a question, share an opportunity, or type tags below…"
         maxLength={600}
         rows={3}
         aria-label="Write a post"
       />
+
+      {/* #tag selector & autocomplete */}
+      <div className="composer-tags-box">
+        <div className="composer-selected-tags">
+          {selectedTags.map((slug) => (
+            <span className="composer-tag-chip" key={slug}>
+              #{slug}
+              <button
+                type="button"
+                aria-label={`Remove #${slug}`}
+                onClick={() => setSelectedTags((prev) => prev.filter((item) => item !== slug))}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+          {selectedTags.length < 5 && (
+            <div className="composer-tag-input-wrap">
+              <Hash size={13} />
+              <input
+                type="text"
+                value={tagInput}
+                onChange={(event) => setTagInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && cleanQuery) {
+                    event.preventDefault()
+                    if (availableSuggestions[0] && availableSuggestions[0].slug === cleanQuery) {
+                      addTag(availableSuggestions[0].slug)
+                    } else if (cleanQuery.length >= 2) {
+                      createAndAddTag()
+                    }
+                  }
+                }}
+                placeholder="Type #tag (up to 5)"
+                aria-label="Add tags"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="composer-tag-suggestions">
+          {availableSuggestions.slice(0, 6).map((item) => (
+            <button
+              key={item.slug}
+              type="button"
+              className="composer-suggest-chip"
+              onClick={() => addTag(item.slug)}
+            >
+              {item.label}
+            </button>
+          ))}
+          {cleanQuery.length >= 2 && !exactMatch && !selectedTags.includes(cleanQuery) && (
+            <button
+              type="button"
+              className="composer-suggest-chip is-create"
+              onClick={createAndAddTag}
+            >
+              <Plus size={12} /> Create #{cleanQuery}
+            </button>
+          )}
+        </div>
+      </div>
+
       <input ref={imageRef} className="composer-file-input" type="file" accept="image/*" multiple onChange={(event) => chooseFiles(event, 'image')} />
       <input ref={videoRef} className="composer-file-input" type="file" accept="video/mp4,video/webm,video/quicktime" multiple onChange={(event) => chooseFiles(event, 'video')} />
       {media.length > 0 && <div className="composer-attachments">
@@ -105,13 +223,16 @@ export default function Composer({ user, defaultTag, onCreate }) {
         </div>
         <select
           className="select"
-          value={tag}
-          onChange={(event) => setTag(event.target.value)}
-          aria-label="Post topic"
+          value={domain}
+          onChange={(event) => {
+            setDomain(event.target.value)
+            setSelectedTags([])
+          }}
+          aria-label="Post domain"
         >
-          {TAGS.map((option) => (
-            <option key={option} value={option}>
-              {option}
+          {DOMAIN_OPTIONS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
             </option>
           ))}
         </select>
@@ -125,7 +246,11 @@ export default function Composer({ user, defaultTag, onCreate }) {
           {busy ? 'Posting…' : 'Post'}
         </button>
       </div>
-      {error && <p className="inline-error">{error}</p>}
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   )
 }

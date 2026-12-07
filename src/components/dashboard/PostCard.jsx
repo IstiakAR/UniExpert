@@ -4,11 +4,12 @@ import {
   Bookmark,
   MessageCircle,
   MessageSquareReply,
+  Flag,
   Share2,
 } from 'lucide-react'
 import Avatar from './Avatar'
 import CommentThread from './CommentThread'
-import { postParts, timeAgo } from './shared'
+import { DOMAIN_OPTIONS, postParts, timeAgo } from './shared'
 
 export default function PostCard({
   post,
@@ -20,6 +21,7 @@ export default function PostCard({
   onBookmark,
   onShare,
   onOpenTag,
+  onReport,
   onOpenThreadChange,
 }) {
   const [threadOpen, setThreadOpen] = useState(Boolean(autoOpen))
@@ -63,6 +65,27 @@ export default function PostCard({
         {title && <h3>{title}</h3>}
         {body && <p>{body}</p>}
       </div>
+
+      {(post.domain || (post.tags && post.tags.length > 0)) && (
+        <div className="post-hashtags">
+          {post.domain && (
+            <span className="post-domain-badge">
+              {DOMAIN_OPTIONS.find((d) => d.id === post.domain)?.label || post.domain}
+            </span>
+          )}
+          {(post.tags || []).map((slug) => (
+            <button
+              key={slug}
+              type="button"
+              className="post-hashtag-chip"
+              onClick={() => onOpenTag?.(`#${slug}`)}
+              title={`Open #${slug} page`}
+            >
+              #{slug}
+            </button>
+          ))}
+        </div>
+      )}
 
       {post.media?.length > 0 && <div className={`post-media-grid${post.media.length === 1 ? ' is-single' : ''}`}>
         {post.media.map((item, index) => item.type === 'video' ? (
@@ -112,6 +135,17 @@ export default function PostCard({
           <Bookmark size={15} fill={bookmarked ? 'currentColor' : 'none'} />
           <span>{bookmarked ? 'Saved' : 'Save'}</span>
         </button>
+        {onReport && (
+          <button
+            type="button"
+            className="post-action"
+            onClick={() => onReport(post)}
+            aria-label="Report post"
+          >
+            <Flag size={14} />
+            <span>Report</span>
+          </button>
+        )}
         <button
           type="button"
           className="post-action post-share"

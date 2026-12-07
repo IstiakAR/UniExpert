@@ -1097,3 +1097,390 @@ button.signup-link {
 #join-name {
   padding-right: 0.95rem;
 }
+
+/* ---------- Subtle 3D Depth & Dynamic Hover Polish ---------- */
+
+.login-page .layout {
+  perspective: 1200px;
+}
+
+.login-page .panel {
+  transform-style: preserve-3d;
+  transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s ease,
+    border-color 0.35s ease;
+  will-change: transform;
+}
+
+.login-page .panel:hover {
+  box-shadow:
+    0 28px 65px rgba(8, 3, 20, 0.58),
+    0 0 0 1px rgba(192, 132, 252, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.login-page .showcase-art-wrap {
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease;
+}
+
+.login-page .showcase-art-wrap:hover {
+  transform: perspective(900px) rotateY(-5deg) rotateX(3deg) translateY(-6px) scale(1.02);
+  filter: drop-shadow(0 24px 36px rgba(124, 58, 237, 0.32));
+}
+
+.login-page .avatar-stack .avatar {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+}
+
+.login-page .avatar-stack .avatar:hover {
+  transform: translateY(-5px) scale(1.12);
+  z-index: 4;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+}
+
+.login-page .input-shell {
+  transition:
+    transform 0.2s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    background-color 0.25s ease;
+}
+
+.login-page .input-shell:hover {
+  border-color: rgba(196, 181, 253, 0.42);
+}
+
+.login-page .sso,
+.login-page .submit {
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    filter 0.25s ease;
+}
+
+.login-page .sso:hover:not(:disabled),
+.login-page .submit:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(124, 58, 237, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-page .panel,
+  .login-page .showcase-art-wrap {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Heavy 3D Campus Showcase Scene ---------- */
+
+@keyframes orbit-spin {
+  from {
+    transform: translate(-50%, -50%) rotateX(74deg) rotateY(-12deg) rotateZ(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotateX(74deg) rotateY(-12deg) rotateZ(360deg);
+  }
+}
+
+@keyframes orbit-spin-reverse {
+  from {
+    transform: translate(-50%, -50%) rotateX(68deg) rotateY(18deg) rotateZ(360deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotateX(68deg) rotateY(18deg) rotateZ(0deg);
+  }
+}
+
+@keyframes hero-levitate-3d {
+  0%,
+  100% {
+    transform: translateZ(42px) translateY(0px) rotateX(0deg) rotateY(-4deg);
+  }
+  50% {
+    transform: translateZ(56px) translateY(-14px) rotateX(4deg) rotateY(5deg);
+  }
+}
+
+@keyframes chip-bob {
+  0%,
+  100% {
+    transform: translateZ(var(--z, 72px)) translateY(0px);
+  }
+  50% {
+    transform: translateZ(calc(var(--z, 72px) + 12px)) translateY(-9px);
+  }
+}
+
+@keyframes sparkle-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateZ(60px) scale(0.75) translateY(0px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateZ(90px) scale(1.35) translateY(-12px);
+  }
+}
+
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) translateZ(-35px) scale(0.95);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) translateZ(-20px) scale(1.08);
+  }
+}
+
+.campus-3d-scene {
+  position: relative;
+  width: 100%;
+  max-width: 410px;
+  min-height: 320px;
+  margin: 0 auto;
+  perspective: 1100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.campus-3d-stage {
+  position: relative;
+  width: 100%;
+  height: 310px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  transform:
+    rotateX(var(--stage-rx, 0deg))
+    rotateY(var(--stage-ry, 0deg))
+    translate3d(var(--stage-tx, 0px), var(--stage-ty, 0px), 0);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.campus-3d-halo {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(168, 85, 247, 0.55) 0%,
+    rgba(99, 102, 241, 0.28) 45%,
+    rgba(15, 5, 32, 0) 72%
+  );
+  filter: blur(22px);
+  animation: halo-pulse 4.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.campus-3d-pedestal {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  width: 240px;
+  height: 70px;
+  border-radius: 50%;
+  transform: translateX(-50%) rotateX(76deg) translateZ(-12px);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(168, 85, 247, 0.42) 0%,
+    rgba(56, 189, 248, 0.16) 52%,
+    transparent 74%
+  );
+  box-shadow:
+    0 0 36px rgba(139, 92, 246, 0.45),
+    inset 0 0 18px rgba(253, 224, 71, 0.22);
+  pointer-events: none;
+}
+
+.campus-3d-ring {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  border-radius: 50%;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.campus-3d-ring--outer {
+  width: 310px;
+  height: 310px;
+  border: 2px solid rgba(192, 132, 252, 0.42);
+  box-shadow:
+    0 0 22px rgba(168, 85, 247, 0.35),
+    inset 0 0 18px rgba(168, 85, 247, 0.22);
+  animation: orbit-spin 14s linear infinite;
+}
+
+.campus-3d-ring--inner {
+  width: 235px;
+  height: 235px;
+  border: 1.5px dashed rgba(253, 224, 71, 0.42);
+  box-shadow: 0 0 16px rgba(253, 224, 71, 0.2);
+  animation: orbit-spin-reverse 10s linear infinite;
+}
+
+.campus-3d-orb {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+.campus-3d-orb--gold {
+  top: -6px;
+  left: 50%;
+  background: #fde047;
+  box-shadow: 0 0 14px #fde047, 0 0 28px #f59e0b;
+}
+
+.campus-3d-orb--cyan {
+  bottom: -6px;
+  left: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 14px #38bdf8, 0 0 28px #0284c7;
+}
+
+.campus-3d-orb--purple {
+  top: 50%;
+  right: -6px;
+  background: #e879f9;
+  box-shadow: 0 0 14px #e879f9, 0 0 28px #a855f7;
+}
+
+.campus-3d-hero {
+  position: relative;
+  width: 240px;
+  transform-style: preserve-3d;
+  animation: hero-levitate-3d 5.4s ease-in-out infinite;
+  filter: drop-shadow(0 28px 34px rgba(10, 3, 24, 0.72));
+}
+
+.campus-3d-hero .campus-art {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.campus-3d-sparkle {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: sparkle-pulse 3.2s ease-in-out infinite;
+}
+
+/* Floating 3D glassmorphic campus chips */
+.campus-3d-chip {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 999px;
+  background: rgba(26, 13, 48, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(216, 180, 254, 0.28);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow:
+    0 12px 28px rgba(8, 2, 20, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+  animation: chip-bob 4.4s ease-in-out infinite;
+}
+
+.campus-3d-chip--tl {
+  top: 18px;
+  left: -6px;
+  --z: 74px;
+  animation-delay: 0s;
+}
+
+.campus-3d-chip--tr {
+  top: 34px;
+  right: -12px;
+  --z: 86px;
+  animation-delay: 1.1s;
+}
+
+.campus-3d-chip--bl {
+  bottom: 34px;
+  left: -4px;
+  --z: 68px;
+  animation-delay: 0.6s;
+}
+
+.campus-3d-chip--br {
+  bottom: 22px;
+  right: -8px;
+  --z: 80px;
+  animation-delay: 1.6s;
+}
+
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.chip-dot--gold {
+  background: #fde047;
+  box-shadow: 0 0 10px #fde047;
+}
+
+.chip-dot--cyan {
+  background: #38bdf8;
+  box-shadow: 0 0 10px #38bdf8;
+}
+
+.chip-dot--purple {
+  background: #c084fc;
+  box-shadow: 0 0 10px #c084fc;
+}
+
+.chip-dot--emerald {
+  background: #34d399;
+  box-shadow: 0 0 10px #34d399;
+}
+
+@media (max-width: 640px) {
+  .campus-3d-chip {
+    display: none;
+  }
+  .campus-3d-ring--outer {
+    width: 240px;
+    height: 240px;
+  }
+  .campus-3d-ring--inner {
+    width: 185px;
+    height: 185px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campus-3d-stage,
+  .campus-3d-ring,
+  .campus-3d-hero,
+  .campus-3d-chip,
+  .campus-3d-sparkle,
+  .campus-3d-halo {
+    animation: none !important;
+    transform: none !important;
+  }
+}

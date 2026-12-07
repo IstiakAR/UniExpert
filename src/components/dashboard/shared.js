@@ -2,13 +2,15 @@ import {
   Bookmark,
   BookOpen,
   BriefcaseBusiness,
-  CalendarDays,
+  Code2,
   GraduationCap,
+  HeartHandshake,
+  HelpCircle,
   Home,
   LayoutGrid,
-  Lightbulb,
   MessageSquare,
   Newspaper,
+  Sparkles,
   UserRound,
   UserRoundCheck,
   Users,
@@ -27,61 +29,71 @@ export const TAGS = [
   'Jobs',
 ]
 
+// 6 Domains from the UniExpert Feature Plan
 export const CATEGORIES = [
   {
     id: 'all',
-    label: 'All Posts',
-    description: 'Conversations from across the University of Dhaka community.',
+    label: 'Home',
+    description: 'Conversations across all University of Dhaka domains.',
     icon: Newspaper,
     tags: null,
+    hashtags: [],
+  },
+  {
+    id: 'academics',
+    label: 'Academics',
+    icon: BookOpen,
+    description: 'Courses, notes, thesis supervision, and department study resources.',
+    tags: ['Academics', 'Study Group', 'General'],
+    hashtags: ['physics', 'accounting', 'cse2101', 'thesis', 'notes'],
+  },
+  {
+    id: 'career',
+    label: 'Career',
+    icon: BriefcaseBusiness,
+    description: 'Jobs, internships, BCS prep, banking, and CV reviews.',
+    tags: ['Jobs', 'Internships', 'Careers'],
+    hashtags: ['job', 'internship', 'bcs', 'banking', 'cvreview'],
+  },
+  {
+    id: 'higher-studies',
+    label: 'Higher Studies',
+    icon: GraduationCap,
+    description: 'IELTS, GRE, scholarships, SOP reviews, and research pathways.',
+    tags: ['Research'],
+    hashtags: ['ielts', 'gre', 'scholarship', 'sop', 'research'],
+  },
+  {
+    id: 'skills-projects',
+    label: 'Skills & Projects',
+    icon: Code2,
+    description: 'Web dev, English, design, hackathons, and project team-ups.',
+    tags: ['Design'],
+    hashtags: ['webdev', 'english', 'design', 'hackathon', 'teamup'],
+  },
+  {
+    id: 'community',
+    label: 'Community',
+    icon: HeartHandshake,
+    description: 'Volunteering, student startups, NGOs, and social initiatives.',
+    tags: ['General'],
+    hashtags: ['volunteer', 'startup', 'ngo'],
   },
   {
     id: 'campus-life',
     label: 'Campus Life',
-    icon: BookOpen,
-    description:
-      'Student experiences, campus discussions, academics and recommendations.',
-    tags: ['General', 'Study Group', 'Academics', 'Buy & Sell', 'Design'],
-  },
-  {
-    id: 'internships',
-    label: 'Internships',
-    icon: GraduationCap,
-    description:
-      'Internship openings, experiences, applications and interview stories.',
-    tags: ['Internships'],
-  },
-  {
-    id: 'jobs',
-    label: 'Jobs',
-    icon: BriefcaseBusiness,
-    description:
-      'Full-time and part-time roles, hiring updates and career discussions.',
-    tags: ['Jobs', 'Careers'],
-  },
-  {
-    id: 'events',
-    label: 'Events',
-    icon: CalendarDays,
-    description:
-      'University events, workshops, seminars, competitions and hackathons.',
-    tags: ['Events'],
-  },
-  {
-    id: 'opportunities',
-    label: 'Opportunities',
-    icon: Lightbulb,
-    description:
-      'Research, scholarships, team recruitment, volunteering and projects.',
-    tags: ['Research'],
+    icon: Sparkles,
+    description: 'Halls, campus clubs, events, and student buy/sell.',
+    tags: ['Events', 'Buy & Sell'],
+    hashtags: ['hall', 'clubs', 'event', 'buysell'],
   },
 ]
 
-// Categories are public: they group every campus post by topic. Groups are
-// private communities with their own membership, so they are intentionally not
-// modelled here — the DB tables exist and a real API will replace this.
+export const DOMAIN_OPTIONS = CATEGORIES.filter((c) => c.id !== 'all')
+
 export const MAIN_NAV = [
   { id: 'home', label: 'Home', icon: Home },
+  { id: 'help', label: 'Help', icon: HelpCircle },
   { id: 'my-feed', label: 'My Feed', icon: LayoutGrid },
   { id: 'groups', label: 'Groups', icon: Users },
   { id: 'mentorship', label: 'Mentorship', icon: UserRoundCheck, short: 'Mentors' },
@@ -90,7 +102,6 @@ export const MAIN_NAV = [
   { id: 'profile', label: 'My Profile', icon: UserRound, short: 'Profile' },
 ]
 
-// The bottom tab bar only has room for five; the sidebar keeps the full list.
 export const MOBILE_NAV = MAIN_NAV.filter((item) =>
   ['home', 'mentorship', 'messages', 'bookmarks', 'profile'].includes(item.id),
 )
@@ -136,8 +147,6 @@ export function timeAgo(value) {
   return `${Math.round(hours / 24)}d ago`
 }
 
-// Headline-first cards: the first sentence becomes the title when it is long
-// enough to read like one.
 export function postParts(body = '') {
   const match = body.match(/^(.{12,120}?[.!?])\s+(\S[\s\S]*)$/)
   if (match) return { title: match[1], body: match[2] }
@@ -173,8 +182,11 @@ export function sortPosts(posts, mode = 'hot') {
 }
 
 export function categoryForTag(tag) {
+  const clean = String(tag || '').replace(/^#/, '').toLowerCase()
   return (
-    CATEGORIES.find((item) => item.tags?.includes(tag))?.id || 'all'
+    CATEGORIES.find((item) => item.hashtags?.includes(clean))?.id ||
+    CATEGORIES.find((item) => item.tags?.includes(tag))?.id ||
+    'all'
   )
 }
 

@@ -294,9 +294,16 @@ export default function LoginPage({ onAuthenticated }) {
   })
   const [error, setError] = useState(initialAuthError)
   const [googleEnabled, setGoogleEnabled] = useState(false)
+  const [otpCode, setOtpCode] = useState('')
+  const [otpSent, setOtpSent] = useState(false)
+  const [otpVerified, setOtpVerified] = useState(false)
+  const [otpBusy, setOtpBusy] = useState(false)
+  const [otpCooldown, setOtpCooldown] = useState(0)
+  const [infoMessage, setInfoMessage] = useState('')
   const panelRef = useRef(null)
 
   const isJoin = mode === 'register'
+  const isForgot = mode === 'forgot'
   const googleMessage = 'Google sign-in is not available right now. Use your email and password below.'
 
   // Ask the server whether Google sign-in is configured, and show any error the
@@ -315,10 +322,72 @@ export default function LoginPage({ onAuthenticated }) {
     }
   }, [])
 
+  useEffect(() => {
+    if (otpCooldown <= 0) return undefined
+    const timer = window.setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [otpCooldown])
+
   function switchMode(next) {
     setMode(next)
     setError('')
+    setInfoMessage('')
     setSignedIn(false)
+    setOtpCode('')
+    setOtpSent(false)
+    setOtpVerified(false)
+    setOtpCooldown(0)
+  }
+
+  async function handleSendOtp() {
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setError('Enter a valid email address first.')
+      return
+    }
+    if (otpBusy || otpCooldown > 0) return
+    setError('')
+    setInfoMessage('')
+    setOtpBusy(true)
+    try {
+      if (isForgot) {
+        await api.forgotPassword(trimmedEmail)
+        setInfoMessage('If an account exists, a 6-digit reset code was sent (valid 10 min).')
+      } else {
+        await api.sendOtp(trimmedEmail)
+        setInfoMessage('A 6-digit verification code was sent to your email (valid 10 min).')
+      }
+      setOtpSent(true)
+      setOtpVerified(false)
+      setOtpCooldown(60)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  async function handleVerifyOtp() {
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail || otpCode.trim().length !== 6) {
+      setError('Enter the 6-digit verification code sent to your email.')
+      return
+    }
+    if (otpBusy) return
+    setError('')
+    setInfoMessage('')
+    setOtpBusy(true)
+    try {
+      await api.verifyOtp(trimmedEmail, otpCode.trim())
+      setOtpVerified(true)
+      setInfoMessage('Email verified! You can now create your account.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
   }
 
   async function handleSubmit(event) {
@@ -326,6 +395,40 @@ export default function LoginPage({ onAuthenticated }) {
     if (busy || signedIn) return
 
     setError('')
+    setInfoMessage('')
+
+    if (isForgot) {
+      if (!otpSent) {
+        await handleSendOtp()
+        return
+      }
+      if (otpCode.trim().length !== 6) {
+        setError('Enter the 6-digit reset code from your email.')
+        return
+      }
+      if (password.length < 8) {
+        setError('New password must be at least 8 characters.')
+        return
+      }
+      if (password !== confirmPassword) {
+        setError('Your passwords do not match.')
+        return
+      }
+      setBusy(true)
+      try {
+        await api.resetPassword(email.trim(), otpCode.trim(), password)
+        setBusy(false)
+        setPassword('')
+        setConfirmPassword('')
+        switchMode('login')
+        setInfoMessage('Password updated! Sign in with your new password.')
+      } catch (err) {
+        setBusy(false)
+        setError(err.message)
+      }
+      return
+    }
+
     if (isJoin && (!DEPARTMENTS.includes(department) || !ACADEMIC_SESSIONS.includes(studyYear))) {
       setError('Choose a department and session from the lists.')
       return
@@ -334,9 +437,17 @@ export default function LoginPage({ onAuthenticated }) {
       setError('Your passwords do not match.')
       return
     }
+    if (isJoin && !otpVerified && (!otpSent || otpCode.trim().length !== 6)) {
+      setError('Please verify your email with the 6-digit OTP code first.')
+      return
+    }
     setBusy(true)
 
     try {
+      if (isJoin && !otpVerified) {
+        await api.verifyOtp(email.trim(), otpCode.trim())
+        setOtpVerified(true)
+      }
       const data = isJoin
         ? await api.register({
             name: name.trim(),
@@ -376,6 +487,17 @@ export default function LoginPage({ onAuthenticated }) {
     const rect = panel.getBoundingClientRect()
     panel.style.setProperty('--mx', `${event.clientX - rect.left}px`)
     panel.style.setProperty('--my', `${event.clientY - rect.top}px`)
+    const px = (event.clientX - rect.left) / rect.width - 0.5
+    const py = (event.clientY - rect.top) / rect.height - 0.5
+    panel.style.setProperty('--ry', `${(px * 6).toFixed(2)}deg`)
+    panel.style.setProperty('--rx', `${(-py * 6).toFixed(2)}deg`)
+  }
+
+  function handlePointerLeave() {
+    const panel = panelRef.current
+    if (!panel) return
+    panel.style.setProperty('--rx', '0deg')
+    panel.style.setProperty('--ry', '0deg')
   }
 
   return (
@@ -434,18 +556,23 @@ export default function LoginPage({ onAuthenticated }) {
           style={{ '--i': 3 }}
           ref={panelRef}
           onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
         >
           <div className="panel-head reveal" style={{ '--i': 4 }}>
             <h1 className="panel-title">
-              {isJoin ? 'Join your campus' : 'Welcome back to campus'}
+              {isForgot ? 'Reset your password' : isJoin ? 'Join your campus' : 'Welcome back to campus'}
             </h1>
             <p className="panel-sub">
-              {isJoin
-                ? 'Use your university Gmail, or join with an email and password.'
-                : 'Use your institutional Gmail, or sign in with email and password.'}
+              {isForgot
+                ? 'Enter your email to receive a 6-digit reset code valid for 10 minutes.'
+                : isJoin
+                  ? 'Use your university Gmail, or join with an email and password.'
+                  : 'Use your institutional Gmail, or sign in with email and password.'}
             </p>
           </div>
 
+          {!isForgot && (
+            <>
           <button
             type="button"
             className="sso reveal"
@@ -467,6 +594,8 @@ export default function LoginPage({ onAuthenticated }) {
           <div className="divider reveal" style={{ '--i': 6 }}>
             <span>{isJoin ? 'or create with email' : 'or with email'}</span>
           </div>
+            </>
+          )}
 
           <form onSubmit={handleSubmit}>
             {isJoin && (
@@ -525,12 +654,72 @@ export default function LoginPage({ onAuthenticated }) {
                   autoComplete="email"
                   placeholder="name@example.com"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value)
+                    if (otpVerified || otpSent) {
+                      setOtpVerified(false)
+                      setOtpSent(false)
+                      setOtpCode('')
+                    }
+                  }}
                   style={{ paddingRight: '0.95rem' }}
                   required
                 />
               </div>
             </div>
+
+            {(isJoin || (isForgot && otpSent)) && (
+              <div className="field reveal" style={{ '--i': 7 }}>
+                <div className="label-row">
+                  <label htmlFor="otp-code">
+                    <KeyRound size={18} />
+                    Email Verification Code (6 digits)
+                  </label>
+                  <button
+                    type="button"
+                    className="soft-link"
+                    onClick={handleSendOtp}
+                    disabled={otpBusy || otpCooldown > 0 || otpVerified}
+                    style={{ background: 'none', border: 0, cursor: otpCooldown > 0 || otpVerified ? 'default' : 'pointer', padding: 0 }}
+                  >
+                    {otpVerified
+                      ? '✓ Verified'
+                      : otpBusy
+                        ? 'Sending…'
+                        : otpCooldown > 0
+                          ? `Resend in ${otpCooldown}s`
+                          : otpSent
+                            ? 'Resend code'
+                            : 'Send code'}
+                  </button>
+                </div>
+                {otpSent && !otpVerified && (
+                  <div className="input-shell" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input
+                      id="otp-code"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter 6-digit code"
+                      value={otpCode}
+                      onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                      required
+                    />
+                    {isJoin && (
+                      <button
+                        type="button"
+                        className="soft-link"
+                        onClick={handleVerifyOtp}
+                        disabled={otpBusy || otpCode.length !== 6}
+                        style={{ background: 'none', border: 0, padding: '0 0.75rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                      >
+                        Verify
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {isJoin && (
               <>
@@ -592,17 +781,21 @@ export default function LoginPage({ onAuthenticated }) {
               </>
             )}
 
+            {(!isForgot || otpSent) && (
             <div className="field reveal" style={{ '--i': 8 }}>
               <div className="label-row">
                 <label htmlFor="login-password">
                   <KeyRound size={18} />
-                  Password
+                  {isForgot ? 'New Password' : 'Password'}
                 </label>
-                {!isJoin && (
+                {!isJoin && !isForgot && (
                   <a
                     className="soft-link"
                     href="#forgot"
-                    onClick={(event) => event.preventDefault()}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      switchMode('forgot')
+                    }}
                   >
                     Forgot password?
                   </a>
@@ -634,8 +827,9 @@ export default function LoginPage({ onAuthenticated }) {
                 </button>
               </div>
             </div>
+            )}
 
-            {isJoin && (
+            {(isJoin || (isForgot && otpSent)) && (
               <div className="field reveal" style={{ '--i': 8 }}>
                 <div className="label-row">
                   <label htmlFor="confirm-password">
@@ -674,7 +868,7 @@ export default function LoginPage({ onAuthenticated }) {
               </p>
             )}
 
-            {!isJoin && (
+            {!isJoin && !isForgot && (
               <label className="remember reveal" style={{ '--i': 9 }}>
                 <input
                   type="checkbox"
@@ -686,6 +880,12 @@ export default function LoginPage({ onAuthenticated }) {
                 </span>
                 Remember me on this device
               </label>
+            )}
+
+            {infoMessage && (
+              <p className="notice" role="status">
+                {infoMessage}
+              </p>
             )}
 
             {error && (
@@ -707,12 +907,18 @@ export default function LoginPage({ onAuthenticated }) {
                     ? 'Welcome Aboard'
                     : 'Signed In'
                   : busy
-                    ? isJoin
-                      ? 'Creating Account…'
-                      : 'Signing You In…'
-                    : isJoin
-                      ? 'Create Account'
-                      : 'Sign In'}
+                    ? isForgot
+                      ? 'Updating Password…'
+                      : isJoin
+                        ? 'Creating Account…'
+                        : 'Signing You In…'
+                    : isForgot
+                      ? otpSent
+                        ? 'Reset Password'
+                        : 'Send Reset Code'
+                      : isJoin
+                        ? 'Create Account'
+                        : 'Sign In'}
               </span>
               {busy ? (
                 <span className="spinner" aria-hidden="true" />
@@ -732,13 +938,13 @@ export default function LoginPage({ onAuthenticated }) {
 
           <div className="panel-foot reveal" style={{ '--i': 11 }}>
             <p className="signup">
-              {isJoin ? 'Already on campus?' : 'Need an account?'}{' '}
+              {isForgot ? 'Remembered your password?' : isJoin ? 'Already on campus?' : 'Need an account?'}{' '}
               <button
                 type="button"
                 className="signup-link"
-                onClick={() => switchMode(isJoin ? 'login' : 'register')}
+                onClick={() => switchMode(isJoin || isForgot ? 'login' : 'register')}
               >
-                {isJoin ? 'Sign in instead' : 'Join your campus'}
+                {isJoin || isForgot ? 'Sign in instead' : 'Join your campus'}
               </button>
             </p>
           </div>

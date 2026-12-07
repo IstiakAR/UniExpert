@@ -1,0 +1,170 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, BadgeCheck, Bell, Check, Hash, Users } from 'lucide-react'
+import { api } from '../../lib/api'
+import Avatar from './Avatar'
+import EmptyState from './EmptyState'
+import PostCard from './PostCard'
+import { DOMAIN_OPTIONS } from './shared'
+
+export default function TagView({
+  slug,
+  user,
+  bookmarkedIds,
+  onBack,
+  onLike,
+  onComment,
+  onBookmark,
+  onShare,
+  onOpenTag,
+}) {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [followBusy, setFollowBusy] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    api.tagPage(slug)
+      .then((res) => {
+        if (alive) {
+          setError('')
+          setData(res)
+        }
+      })
+      .catch((err) => {
+        if (alive) setError(err.message)
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [slug])
+
+  async function toggleFollow() {
+    if (followBusy || !data) return
+    setFollowBusy(true)
+    try {
+      const res = await api.toggleTagFollow(slug)
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              tag: {
+                ...prev.tag,
+                following: res.following,
+                follower_count: res.followerCount,
+              },
+            }
+          : prev,
+      )
+    } finally {
+      setFollowBusy(false)
+    }
+  }
+
+  const domainObj = DOMAIN_OPTIONS.find((d) => d.id === data?.tag?.domain)
+
+  return (
+    <div className="content-column">
+      <div className="tag-page-nav">
+        <button type="button" className="button button--ghost button--sm" onClick={onBack}>
+          <ArrowLeft size={14} /> Back to feed
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="loading-state">
+          <span className="spinner" />
+          Loading #{slug}…
+        </div>
+      ) : error || !data ? (
+        <EmptyState
+          icon={Hash}
+          title={`Tag #${slug} not found`}
+          body={error || 'This tag has not been created yet.'}
+        />
+      ) : (
+        <>
+          <section className="page-head tag-page-head">
+            <div>
+              <p className="page-eyebrow">
+                <span className="eyebrow-dot" />
+                {domainObj?.label || data.tag.domain}
+              </p>
+              <h1>{data.tag.label}</h1>
+              <p className="page-subtitle">
+                {data.tag.follower_count || 0} followers · {data.posts.length} posts ·{' '}
+                {data.experts.length} verified experts
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`button ${data.tag.following ? 'button--ghost' : 'button--primary'}`}
+              onClick={toggleFollow}
+              disabled={followBusy}
+            >
+              {data.tag.following ? (
+                <>
+                  <Check size={15} /> Following
+                </>
+              ) : (
+                <>
+                  <Bell size={15} /> Follow tag
+                </>
+              )}
+            </button>
+          </section>
+
+          {data.experts.length > 0 && (
+            <section className="rail-card tag-experts-box">
+              <div className="rail-card-head">
+                <h2>
+                  <Users size={15} /> Verified Experts for {data.tag.label}
+                </h2>
+              </div>
+              <div className="tag-experts-grid">
+                {data.experts.map((expert) => (
+                  <div className="tag-expert-pill" key={expert.id}>
+                    <Avatar name={expert.name} size="xs" />
+                    <div>
+                      <strong>
+                        {expert.name} <BadgeCheck size={13} color="#6d28d9" />
+                      </strong>
+                      <span>{expert.headline || expert.campus}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {data.posts.length ? (
+            <div className="post-list">
+              {data.posts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  user={user}
+                  bookmarked={bookmarkedIds.includes(post.id)}
+                  onLike={onLike}
+                  onComment={onComment}
+                  onBookmark={onBookmark}
+                  onShare={onShare}
+                  onOpenTag={onOpenTag}
+                />
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              icon={Hash}
+              title={`No posts tagged ${data.tag.label} yet`}
+              body="Be the first to share a post with this tag!"
+            />
+          )}
+        </>
+      )}
+    </div>
+  )
+}

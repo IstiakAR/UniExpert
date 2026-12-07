@@ -204,6 +204,8 @@ const NAV = [
   { id: 'overview', label: 'Overview' },
   { id: 'users', label: 'Users' },
   { id: 'role-requests', label: 'Role requests' },
+  { id: 'tags', label: 'Tags' },
+  { id: 'reports', label: 'Reports' },
   { id: 'logs', label: 'Audit log' },
   { id: 'database', label: 'Database' },
 ]
@@ -776,10 +778,144 @@ async function loadTable() {
 
 /* ---------- Render ---------- */
 
+
+/* ---------- Tags Management ---------- */
+
+async function renderTags() {
+  const view = $('#view')
+  view.innerHTML = '<div class="page-head"><div><h1>Tag Management</h1><p>Approve community tags, merge duplicates, or delete unused tags.</p></div></div><div class="card"><div class="empty">Loading…</div></div>'
+  const data = await api('/tags')
+  const tags = data.tags || []
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Tag Management</h1><p>${num(tags.length)} tags across 6 domains.</p></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-body" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <strong>Merge duplicate tag:</strong>
+        <select class="input" id="merge-source" style="width:auto">
+          ${tags.map((t) => `<option value="${t.id}">${esc(t.label)} (${esc(t.domain)})</option>`).join('')}
+        </select>
+        <span>→ into →</span>
+        <select class="input" id="merge-target" style="width:auto">
+          ${tags.map((t) => `<option value="${t.id}">${esc(t.label)} (${esc(t.domain)})</option>`).join('')}
+        </select>
+        <button class="btn primary small" type="button" id="merge-btn">Merge</button>
+      </div>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Tag</th><th>Domain</th><th>Status</th><th>Posts</th><th>Questions</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${tags.map((t) => `
+          <tr>
+            <td><strong>${esc(t.label)}</strong></td>
+            <td>${esc(t.domain)}</td>
+            <td>${badge(t.status)}</td>
+            <td>${num(t.post_count)}</td>
+            <td>${num(t.question_count)}</td>
+            <td>
+              <span class="btns">
+                ${t.status !== 'approved' ? `<button class="btn small primary" data-approve-tag="${t.id}">Approve</button>` : ''}
+                <button class="btn small danger" data-delete-tag="${t.id}">Delete</button>
+              </span>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table></div></div>
+  `
+  $('#merge-btn')?.addEventListener('click', async () => {
+    const sourceTagId = Number($('#merge-source').value)
+    const targetTagId = Number($('#merge-target').value)
+    try {
+      await api('/tags/merge', { method: 'POST', body: { sourceTagId, targetTagId } })
+      toast('Tags merged successfully.')
+      renderTags()
+    } catch (err) {
+      toast(err.message, { error: true })
+    }
+  })
+  view.querySelectorAll('[data-approve-tag]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/tags/${btn.dataset.approveTag}`, { method: 'PATCH', body: { status: 'approved' } })
+      toast('Tag approved.')
+      renderTags()
+    })
+  })
+  view.querySelectorAll('[data-delete-tag]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this tag?')) return
+      await api(`/tags/${btn.dataset.deleteTag}`, { method: 'DELETE' })
+      toast('Tag deleted.')
+      renderTags()
+    })
+  })
+}
+
+/* ---------- Reports & Moderation ---------- */
+
+async function renderReports() {
+  const view = $('#view')
+  view.innerHTML = '<div class="page-head"><div><h1>Reports & Moderation</h1><p>Review flagged posts and questions.</p></div></div><div class="card"><div class="empty">Loading…</div></div>'
+  const data = await api('/reports')
+  const reports = data.reports || []
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Reports & Moderation</h1><p>${num(reports.length)} report(s).</p></div>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Target</th><th>Content</th><th>Reason</th><th>Reporter</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${reports.length === 0
+          ? '<tr><td colspan="6"><div class="empty">No reports yet.</div></td></tr>'
+          : reports.map((r) => `
+            <tr>
+              <td>${esc(r.target_type)} #${r.target_id}</td>
+              <td>${esc((r.post_body || r.question_title || 'Removed').slice(0, 80))}</td>
+              <td>${esc(r.reason)}</td>
+              <td>${esc(r.reporter_name)}</td>
+              <td>${badge(r.status)}</td>
+              <td>
+                ${r.status === 'open' ? `
+                  <span class="btns">
+                    <button class="btn small danger" data-resolve-remove="${r.id}">Remove & Resolve</button>
+                    <button class="btn small" data-dismiss-report="${r.id}">Dismiss</button>
+                  </span>
+                ` : '—'}
+              </td>
+            </tr>
+          `).join('')}
+      </tbody>
+    </table></div></div>
+  `
+  view.querySelectorAll('[data-resolve-remove]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/reports/${btn.dataset.resolveRemove}`, {
+        method: 'PATCH',
+        body: { decision: 'resolved', removeContent: true, note: 'Removed by moderator' },
+      })
+      toast('Content removed and report resolved.')
+      renderReports()
+    })
+  })
+  view.querySelectorAll('[data-dismiss-report]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/reports/${btn.dataset.dismissReport}`, {
+        method: 'PATCH',
+        body: { decision: 'dismissed', removeContent: false },
+      })
+      toast('Report dismissed.')
+      renderReports()
+    })
+  })
+}
+
 const VIEWS = {
   overview: renderOverview,
   users: renderUsers,
   'role-requests': renderRoleRequests,
+  tags: renderTags,
+  reports: renderReports,
   logs: renderLogs,
   database: renderDatabase,
 }

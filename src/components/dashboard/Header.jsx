@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell, ChevronDown, GraduationCap, LogOut, Search } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
-import { CATEGORIES, postParts, timeAgo } from './shared'
+import NotificationsPanel from '../notifications/NotificationsPanel'
+import { NOTIFICATIONS_CHANGED } from '../groups/events'
+import { CATEGORIES } from './shared'
 
 export default function Header({
   user,
@@ -12,8 +14,7 @@ export default function Header({
   activeCategory,
   onCategory,
   onOpenHome,
-  recentPosts,
-  onOpenPost,
+  onNavigate,
   onOpenProfile,
   onOpenBookmarks,
   onSignOut,
@@ -33,8 +34,16 @@ export default function Header({
       .catch(() => {})
   }
 
+  // Poll so invitations show up without a reload; refresh at once when
+  // another part of the page answers an invite.
   useEffect(() => {
     refreshNotifications()
+    const timer = setInterval(refreshNotifications, 30000)
+    window.addEventListener(NOTIFICATIONS_CHANGED, refreshNotifications)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener(NOTIFICATIONS_CHANGED, refreshNotifications)
+    }
   }, [])
 
   useEffect(() => {
@@ -109,80 +118,13 @@ export default function Header({
             </button>
 
             {notificationsOpen && (
-              <div className="header-popover" role="dialog" aria-label="Notifications">
-                <div className="popover-head">
-                  <h3>Notifications</h3>
-                  <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        className="profile-link-button"
-                        onClick={async () => {
-                          await api.markNotificationsRead()
-                          refreshNotifications()
-                        }}
-                      >
-                        Mark all read
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setNotificationsOpen(false)}
-                      aria-label="Close notifications"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-                {notifications.length > 0 ? (
-                  <div className="popover-list">
-                    {notifications.map((n) => {
-                      const label =
-                        n.kind === 'help_answer'
-                          ? `${n.payload?.actorName || 'An expert'} answered: ${n.payload?.title || 'your question'}`
-                          : n.kind === 'help_mentorship_offer'
-                            ? `${n.payload?.actorName || 'An alumni'} offered mentorship on: ${n.payload?.title || 'your question'}`
-                            : n.kind === 'help_solved'
-                              ? `${n.payload?.actorName || 'A student'} marked your answer as Solved!`
-                              : n.kind === 'verification_update'
-                                ? `Account status updated to "${n.payload?.status}"${n.payload?.reason ? ` — ${n.payload.reason}` : ''}`
-                                : n.kind === 'expertise_verification'
-                                  ? `Expertise tag status: ${n.payload?.status}${n.payload?.reason ? ` (${n.payload.reason})` : ''}`
-                                  : 'New campus update'
-                      return (
-                        <div className={`popover-item${!n.readAt ? ' is-unread' : ''}`} key={n.id}>
-                          <span className="popover-item-title">{label}</span>
-                          <span className="popover-item-meta">{timeAgo(n.createdAt)}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                ) : recentPosts.length === 0 ? (
-                  <p className="popover-empty">Nothing new right now.</p>
-                ) : (
-                  <div className="popover-list">
-                    {recentPosts.map((post) => {
-                      const { title } = postParts(post.body)
-                      return (
-                        <button
-                          type="button"
-                          className="popover-item"
-                          key={post.id}
-                          onClick={() => {
-                            onOpenPost(post)
-                            setNotificationsOpen(false)
-                          }}
-                        >
-                          <span className="popover-item-title">{title || post.body}</span>
-                          <span className="popover-item-meta">
-                            {post.tag || 'General'} · {timeAgo(post.createdAt)}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
+              <NotificationsPanel
+                notifications={notifications}
+                unreadCount={unreadCount}
+                onRefresh={refreshNotifications}
+                onClose={() => setNotificationsOpen(false)}
+                onNavigate={onNavigate}
+              />
             )}
           </div>
 

@@ -47,7 +47,7 @@ export default function PostCard({
         <Avatar name={post.author.name} size="sm" />
         <div className="post-identity">
           <strong>{post.author.name}</strong>
-          <span>University of Dhaka · {timeAgo(post.createdAt)}</span>
+          <span>{post.groupId ? timeAgo(post.createdAt) : `University of Dhaka · ${timeAgo(post.createdAt)}`}</span>
         </div>
         {post.tag && (
           <button
@@ -125,7 +125,7 @@ export default function PostCard({
           <MessageSquareReply size={15} />
           <span>Reply</span>
         </button>
-        <button
+        {onBookmark && <button
           type="button"
           className={`post-action${bookmarked ? ' is-saved' : ''}`}
           onClick={() => onBookmark(post.id)}
@@ -134,7 +134,7 @@ export default function PostCard({
         >
           <Bookmark size={15} fill={bookmarked ? 'currentColor' : 'none'} />
           <span>{bookmarked ? 'Saved' : 'Save'}</span>
-        </button>
+        </button>}
         {onReport && (
           <button
             type="button"
@@ -146,7 +146,7 @@ export default function PostCard({
             <span>Report</span>
           </button>
         )}
-        <button
+        {onShare && <button
           type="button"
           className="post-action post-share"
           onClick={() => onShare(post)}
@@ -154,7 +154,7 @@ export default function PostCard({
         >
           <Share2 size={15} />
           <span>Share</span>
-        </button>
+        </button>}
       </footer>
 
       {threadOpen && (

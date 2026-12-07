@@ -24,7 +24,7 @@ function StatusPill({ status }) {
   return <span className={`help-status help-status--${status}`}>{label}</span>
 }
 
-export default function HelpView({ user }) {
+export default function HelpView() {
   const [tab, setTab] = useState('ask')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -200,16 +200,19 @@ export default function HelpView({ user }) {
           <HelpCircle size={14} /> My Questions
           <span className="mentor-tab-count">{myQuestions.length}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'inbox'}
-          className={tab === 'inbox' ? 'is-active' : undefined}
-          onClick={() => setTab('inbox')}
-        >
-          <Inbox size={14} /> Help Inbox
-          <span className="mentor-tab-count">{inbox.questions.length}</span>
-        </button>
+        {/* Only verified alumni, experts and faculty answer questions. */}
+        {inbox.eligible && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'inbox'}
+            className={tab === 'inbox' ? 'is-active' : undefined}
+            onClick={() => setTab('inbox')}
+          >
+            <Inbox size={14} /> Help Inbox
+            <span className="mentor-tab-count">{inbox.questions.length}</span>
+          </button>
+        )}
       </div>
 
       {notice && <p className="notice" role="status">{notice}</p>}
@@ -325,7 +328,7 @@ export default function HelpView({ user }) {
           <EmptyState
             icon={HelpCircle}
             title="No questions asked yet"
-            body="Ask a question in the Ask tab and matching alumni experts will help."
+            message="Ask a question in the Ask tab and matching alumni experts will help."
           />
         ) : (
           <div className="help-question-list">
@@ -388,22 +391,12 @@ export default function HelpView({ user }) {
         )
       )}
 
-      {tab === 'inbox' && (
-        !inbox.eligible ? (
-          <EmptyState
-            icon={Inbox}
-            title="Help Inbox is for verified Alumni & Experts"
-            body={
-              user.role === 'student'
-                ? 'Students can ask questions in the Ask tab and track answers in My Questions.'
-                : 'Your alumni/expert verification is pending admin approval. Once verified, matching questions appear here.'
-            }
-          />
-        ) : inbox.questions.length === 0 ? (
+      {tab === 'inbox' && inbox.eligible && (
+        inbox.questions.length === 0 ? (
           <EmptyState
             icon={Inbox}
             title="Your Help Inbox is clear"
-            body="Open questions matching your verified expertise tags will appear here."
+            message="Open questions matching your verified expertise tags will appear here."
           />
         ) : (
           <div className="help-question-list">

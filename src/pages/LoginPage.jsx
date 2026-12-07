@@ -51,10 +51,11 @@ const REGISTRATION_ROLES = [
   { value: 'alumni', label: 'Alumni' },
 ]
 const CURRENT_SESSION_YEAR = new Date().getFullYear()
+// Newest session first: most people signing up are recent students.
 const ACADEMIC_SESSIONS = Array.from(
   { length: CURRENT_SESSION_YEAR - 1921 + 1 },
   (_, index) => {
-    const year = 1921 + index
+    const year = CURRENT_SESSION_YEAR - index
     return `${year}-${String((year + 1) % 100).padStart(2, '0')}`
   },
 )

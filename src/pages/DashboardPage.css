@@ -359,19 +359,27 @@
 
 /* ---------- Shell and left sidebar ---------- */
 
+/* index.css sizes the root by viewport height so the login screen fits one
+   screen; the dashboard scrolls, so it reads one pixel larger. */
+@media (min-width: 1024px) {
+  html.dash-root {
+    font-size: clamp(12.5px, calc(1.45vh + 1px), 17px);
+  }
+}
+
 .dash-shell {
   display: grid;
-  grid-template-columns: 13.5rem minmax(0, 1fr) 18.5rem;
+  grid-template-columns: 12.5rem minmax(0, 1fr) 17rem;
   align-items: start;
-  gap: 1.25rem;
-  max-width: 1440px;
+  gap: 1.5rem;
+  max-width: 1520px;
   margin: 0 auto;
   padding: 1.25rem clamp(0.9rem, 2vw, 1.6rem) 3rem;
 }
 
 /* Mentorship and messages drop the discovery rail, so give the column its space. */
 .dash-shell--wide {
-  grid-template-columns: 13.5rem minmax(0, 1fr);
+  grid-template-columns: 12.5rem minmax(0, 1fr);
 }
 
 .left-sidebar {
@@ -660,6 +668,57 @@
   color: var(--ink);
 }
 
+.composer-close {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.composer-close:hover {
+  color: var(--ink);
+  background: var(--surface-soft);
+}
+
+/* Collapsed composer: one big "+ Share something" bar that opens the form */
+.composer--collapsed {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-plus {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed, #4f46e5);
+  box-shadow: 0 6px 16px rgba(109, 40, 217, 0.28);
+}
+
+.composer-collapsed-text {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.composer--collapsed:hover .composer-collapsed-text {
+  color: var(--ink);
+}
+
 .composer textarea {
   display: block;
   width: 100%;
@@ -714,6 +773,14 @@
   color: var(--muted);
   background: var(--surface-soft);
   cursor: pointer;
+}
+
+.composer-media-actions .composer-attach {
+  width: 2rem;
+  height: 2rem;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
 }
 
 .composer-media-actions button:hover {
@@ -1162,111 +1229,11 @@
   text-underline-offset: 3px;
 }
 
-.rail-post-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.rail-post {
-  display: flex;
-  flex-direction: column;
-  gap: 0.16rem;
-  width: 100%;
-  padding: 0.4rem;
-  border: 0;
-  border-radius: 6px;
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-}
-
-.rail-post:hover {
-  background: var(--surface-soft);
-}
-
-.rail-post-title {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 0.76rem;
-  font-weight: 700;
-  line-height: 1.45;
-  color: var(--ink);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.rail-post-meta {
-  font-size: 0.67rem;
-  color: var(--faint);
-}
-
 .rail-empty {
   margin: 0;
   font-size: 0.74rem;
   line-height: 1.55;
   color: var(--muted);
-}
-
-.rail-group-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.rail-group {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  width: 100%;
-  padding: 0.4rem;
-  border: 0;
-  border-radius: 6px;
-  text-align: left;
-  color: var(--faint);
-  background: transparent;
-  cursor: pointer;
-}
-
-.rail-group:hover {
-  color: var(--purple);
-  background: var(--surface-soft);
-}
-
-.rail-group-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 5px;
-  color: var(--purple);
-  background: var(--purple-soft);
-}
-
-.rail-group-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.rail-group-body strong {
-  font-size: 0.75rem;
-  font-weight: 750;
-  color: var(--ink);
-}
-
-.rail-group-body span,
-.rail-group-body small {
-  font-size: 0.67rem;
-  line-height: 1.4;
-  color: var(--faint);
-}
-
-.rail-group-body small {
-  margin-top: 0.1rem;
-  font-weight: 700;
 }
 
 .rail-footnote {
@@ -1398,82 +1365,7 @@
   cursor: pointer;
 }
 
-/* ---------- Groups and profile ---------- */
-
-.group-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
-  gap: 0.8rem;
-}
-
-.group-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-height: 10rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.group-card.is-active {
-  border-color: rgba(109, 40, 217, 0.4);
-}
-
-.group-card-icon {
-  display: grid;
-  place-items: center;
-  width: 2.2rem;
-  height: 2.2rem;
-  border-radius: 7px;
-  color: var(--purple);
-  background: var(--purple-soft);
-}
-
-.group-card h2 {
-  margin: 0.1rem 0 0;
-  font-size: 0.9rem;
-  font-weight: 800;
-}
-
-.group-card p {
-  margin: 0;
-  font-size: 0.77rem;
-  line-height: 1.55;
-  color: var(--muted);
-}
-
-.group-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: auto;
-  padding-top: 0.55rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.7rem;
-  color: var(--faint);
-}
-
-.group-card-foot button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0;
-  border: 0;
-  font-size: 0.72rem;
-  font-weight: 750;
-  color: var(--purple);
-  background: none;
-  cursor: pointer;
-}
-
-.group-card-foot button:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
+/* ---------- Profile ---------- */
 
 .profile-card {
   display: flex;
@@ -2639,93 +2531,6 @@
   }
 }
 
-/* ---------- Groups: private memberships ---------- */
-
-.group-empty-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  padding: 1rem;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.group-empty-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2.2rem;
-  height: 2.2rem;
-  border-radius: 7px;
-  color: var(--purple);
-  background: var(--purple-soft);
-}
-
-.group-empty-card > div {
-  flex: 1;
-  min-width: 0;
-}
-
-.group-empty-card h2 {
-  margin: 0 0 0.25rem;
-  font-size: 0.88rem;
-  font-weight: 800;
-}
-
-.group-empty-card p {
-  margin: 0;
-  max-width: 60ch;
-  font-size: 0.76rem;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-.group-empty-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
-  flex: none;
-}
-
-.group-empty-actions .button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.button-note {
-  font-size: 0.64rem;
-  font-weight: 650;
-  color: var(--faint);
-}
-
-.group-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  margin-top: 0.35rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
-}
-
-.group-section-head h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  font-size: 0.8rem;
-  font-weight: 800;
-}
-
-.group-section-head p {
-  margin: 0;
-  font-size: 0.72rem;
-  color: var(--faint);
-}
-
 /* ---------- Mentorship ---------- */
 
 .spin {
@@ -3399,8 +3204,6 @@
 .dash .post-card,
 .dash .composer,
 .dash .rail-card,
-.dash .group-card,
-.dash .group-empty-card,
 .dash .mentor-card,
 .dash .mentor-request,
 .dash .mentor-compose,
@@ -3457,8 +3260,6 @@
 /* Hover lift & glow on every card across Home, Groups, Mentors, Bookmarks, Profile */
 .dash .post-card:hover,
 .dash .rail-card:hover,
-.dash .group-card:hover,
-.dash .group-empty-card:hover,
 .dash .mentor-card:hover,
 .dash .mentor-request:hover,
 .dash .profile-card:hover,
@@ -3508,8 +3309,6 @@
 .dash .popover-item,
 .dash .sidebar-nav button,
 .dash .sidebar-group-list button,
-.dash .rail-post,
-.dash .rail-group,
 .dash .button,
 .dash .post-action,
 .dash .post-tag,
@@ -3555,8 +3354,6 @@
 
 .dash .sidebar-nav button:hover,
 .dash .sidebar-group-list button:hover,
-.dash .rail-post:hover,
-.dash .rail-group:hover,
 .dash .popover-item:hover,
 .dash .messenger-list button:hover {
   transform: translateX(4px);
@@ -4164,4 +3961,45 @@
 .popover-item.is-unread {
   background: rgba(124, 58, 237, 0.08);
   border-left: 3px solid var(--purple);
+}
+
+/* ---------- Shared small pieces ---------- */
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--faint);
+  background: transparent;
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-soft);
+}
+
+.notice {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: #166534;
+  background: #f0fdf4;
+}
+
+.button.is-danger {
+  color: var(--danger);
+}
+
+.button.is-danger:hover:not(:disabled) {
+  border-color: rgba(180, 35, 24, 0.35);
+  background: #fef3f2;
 }

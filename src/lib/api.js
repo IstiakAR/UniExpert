@@ -116,6 +116,21 @@ export const api = {
       body: { answerId },
     }),
 
+  searchUsers: (q) => request(`/api/users/search?q=${encodeURIComponent(q)}`),
+  groups: () => request('/api/groups'),
+  group: (id) => request(`/api/groups/${id}`),
+  createGroup: (payload) => request('/api/groups', { method: 'POST', body: payload }),
+  addGroupMembers: (id, userIds) =>
+    request(`/api/groups/${id}/members`, { method: 'POST', body: { userIds } }),
+  respondToGroupInvite: (id, accept) =>
+    request(`/api/groups/${id}/respond`, { method: 'POST', body: { accept } }),
+  removeGroupMember: (id, userId) =>
+    request(`/api/groups/${id}/members/${userId}`, { method: 'DELETE' }),
+  deleteGroup: (id) => request(`/api/groups/${id}`, { method: 'DELETE' }),
+  groupPosts: (id) => request(`/api/groups/${id}/posts`),
+  createGroupPost: (id, body, media = []) =>
+    request(`/api/groups/${id}/posts`, { method: 'POST', body: { body, media } }),
+
   notifications: () => request('/api/notifications'),
   markNotificationsRead: (id = null) =>
     request('/api/notifications/read', { method: 'POST', body: id ? { id } : {} }),

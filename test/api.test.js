@@ -1349,6 +1349,9 @@ describe('Google sign-in', () => {
     const member = await createUser({ email: 'link-me@du.ac.bd' })
     const { cookie } = await login(member)
 
+    const before = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } })
+    assert.equal((await before.json()).user.googleLinked, false)
+
     pendingClaims = { sub: 'google-sub-7', email: 'link-me@du.ac.bd', name: 'Link Me' }
     const start = await fetch(`${baseUrl}/api/auth/google/start`, {
       redirect: 'manual',
@@ -1370,6 +1373,10 @@ describe('Google sign-in', () => {
     assert.equal(callback.status, 302)
     assert.match(callback.headers.get('location'), /googleLinked=1/)
     assert.equal(await count('oauth_accounts'), 1)
+
+    // The profile now reports the link, so the UI hides "Link institutional Gmail".
+    const after = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } })
+    assert.equal((await after.json()).user.googleLinked, true)
 
     // Now Google sign-in works for that identity.
     const again = await goThroughGoogle({ sub: 'google-sub-7', email: 'link-me@du.ac.bd', name: 'Link Me' })

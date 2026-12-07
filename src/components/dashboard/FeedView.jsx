@@ -81,7 +81,7 @@ export default function FeedView({
         ? 'Posts about your interests appear first, followed by the rest of campus.'
       : category === 'all'
           ? `${greeting()}, ${user.name.split(' ')[0]}. Here is what is happening across campus.`
-          : activeCategory?.description
+          : ''
 
   return (
     <div className="content-column">
@@ -92,7 +92,7 @@ export default function FeedView({
             University of Dhaka
           </p>
           <h1>{title}</h1>
-          <p className="page-subtitle">{subtitle}</p>
+          {subtitle && <p className="page-subtitle">{subtitle}</p>}
         </div>
 
       </section>

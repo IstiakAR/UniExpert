@@ -171,7 +171,7 @@ export function registerTagRoutes(app, { route, requireAuth, writeLimiter }) {
        FROM posts p
        JOIN post_tags pt ON pt.post_id = p.id
        JOIN users u ON u.id = p.author_id
-       WHERE pt.tag_id = $1 AND p.deleted_at IS NULL
+       WHERE pt.tag_id = $1 AND p.deleted_at IS NULL AND p.group_id IS NULL
        ORDER BY p.id DESC
        LIMIT 30`,
       [tag.id],

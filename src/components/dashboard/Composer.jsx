@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { Hash, Image as ImageIcon, Plus, Send, Trash2, Video, X } from 'lucide-react'
+import { Hash, Paperclip, Plus, Send, Trash2, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import { DOMAIN_OPTIONS } from './shared'
 
-export default function Composer({ user, defaultDomain, defaultTag, onCreate }) {
-  const imageRef = useRef(null)
-  const videoRef = useRef(null)
+// `simple` hides the domain and #tag pickers (used inside groups);
+// `audience` is the name shown in "Share with …".
+export default function Composer({
+  user,
+  defaultDomain,
+  defaultTag,
+  onCreate,
+  simple = false,
+  audience = 'University of Dhaka',
+}) {
+  const fileRef = useRef(null)
+  const textRef = useRef(null)
+  const [open, setOpen] = useState(false)
   const [body, setBody] = useState('')
   const [domain, setDomain] = useState(
     DOMAIN_OPTIONS.some((d) => d.id === defaultDomain) ? defaultDomain : 'academics',
@@ -19,6 +29,7 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (simple || !open) return undefined
     const clean = tagInput.trim().replace(/^#+/, '').toLowerCase()
     let alive = true
     api.searchTags(domain, clean)
@@ -31,7 +42,7 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
     return () => {
       alive = false
     }
-  }, [domain, tagInput])
+  }, [domain, tagInput, simple, open])
 
   function addTag(slug) {
     const clean = String(slug || '').trim().toLowerCase().replace(/^#+/, '').replace(/[^a-z0-9_-]/g, '')
@@ -72,6 +83,7 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
       setMedia([])
       setSelectedTags([])
       setTagInput('')
+      setOpen(false)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -100,7 +112,12 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
     return { data, type: 'video', mimeType: file.type, name: file.name }
   }
 
-  async function chooseFiles(event, type) {
+  function close() {
+    setOpen(false)
+    setError('')
+  }
+
+  async function chooseFiles(event) {
     const files = Array.from(event.target.files || [])
     event.target.value = ''
     if (!files.length) return
@@ -111,8 +128,9 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
     }
     try {
       for (const file of files) {
-        if (type === 'image' && !file.type.startsWith('image/')) throw new Error('Choose an image file.')
-        if (type === 'video' && !['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)) throw new Error('Choose an MP4, WebM, or MOV video.')
+        const isImage = file.type.startsWith('image/')
+        const isVideo = ['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)
+        if (!isImage && !isVideo) throw new Error('Attach an image, or an MP4, WebM or MOV video.')
       }
       const attachments = await Promise.all(files.map(readFile))
       if ([...media, ...attachments].reduce((total, item) => total + item.data.length, 0) > 10_000_000) {
@@ -128,15 +146,37 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
   const availableSuggestions = suggestions.filter((s) => !selectedTags.includes(s.slug))
   const exactMatch = suggestions.some((s) => s.slug === cleanQuery)
 
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="composer composer--collapsed"
+        onClick={() => {
+          setOpen(true)
+          requestAnimationFrame(() => textRef.current?.focus())
+        }}
+      >
+        <span className="composer-plus" aria-hidden="true">
+          <Plus size={22} />
+        </span>
+        <span className="composer-collapsed-text">Share something</span>
+      </button>
+    )
+  }
+
   return (
     <form className="composer" onSubmit={submit}>
       <div className="composer-head">
         <Avatar name={user.name} size="sm" />
         <span>
-          Share with <strong>University of Dhaka</strong>
+          Share with <strong>{audience}</strong>
         </span>
+        <button type="button" className="composer-close" aria-label="Close" onClick={close}>
+          <X size={16} />
+        </button>
       </div>
       <textarea
+        ref={textRef}
         value={body}
         onChange={(event) => setBody(event.target.value)}
         placeholder="Ask a question, share an opportunity, or type tags below…"
@@ -146,7 +186,7 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
       />
 
       {/* #tag selector & autocomplete */}
-      <div className="composer-tags-box">
+      {!simple && <div className="composer-tags-box">
         <div className="composer-selected-tags">
           {selectedTags.map((slug) => (
             <span className="composer-tag-chip" key={slug}>
@@ -205,10 +245,9 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
-      <input ref={imageRef} className="composer-file-input" type="file" accept="image/*" multiple onChange={(event) => chooseFiles(event, 'image')} />
-      <input ref={videoRef} className="composer-file-input" type="file" accept="video/mp4,video/webm,video/quicktime" multiple onChange={(event) => chooseFiles(event, 'video')} />
+      <input ref={fileRef} className="composer-file-input" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple onChange={chooseFiles} />
       {media.length > 0 && <div className="composer-attachments">
         {media.map((item, index) => <div className="composer-attachment" key={`${item.name}-${index}`}>
           {item.type === 'video' ? <video src={item.data} muted /> : <img src={item.data} alt={item.name} />}
@@ -218,10 +257,17 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
       </div>}
       <div className="composer-foot">
         <div className="composer-media-actions">
-          <button type="button" onClick={() => imageRef.current?.click()}><ImageIcon size={14} /> Photo</button>
-          <button type="button" onClick={() => videoRef.current?.click()}><Video size={14} /> Video</button>
+          <button
+            type="button"
+            className="composer-attach"
+            onClick={() => fileRef.current?.click()}
+            aria-label="Attach photo or video"
+            title="Attach photo or video"
+          >
+            <Paperclip size={16} />
+          </button>
         </div>
-        <select
+        {!simple && <select
           className="select"
           value={domain}
           onChange={(event) => {
@@ -235,7 +281,7 @@ export default function Composer({ user, defaultDomain, defaultTag, onCreate }) 
               {option.label}
             </option>
           ))}
-        </select>
+        </select>}
         <span className="composer-count">{body.length}/600</span>
         <button
           type="submit"

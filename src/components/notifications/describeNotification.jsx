@@ -1,0 +1,94 @@
+import {
+  BadgeCheck,
+  Bell,
+  CheckCircle2,
+  HeartHandshake,
+  MessageCircle,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  Users,
+} from 'lucide-react'
+
+// One place that knows how to present each notification kind: an icon, a
+// tone for the icon badge, the sentence, and where clicking it should go.
+export function describeNotification(n) {
+  const p = n.payload || {}
+  const actor = p.actorName
+  switch (n.kind) {
+    case 'group_invite':
+      return {
+        icon: Users,
+        tone: 'purple',
+        actor: actor || 'Someone',
+        text: <>invited you to join <b>{p.groupName || 'a group'}</b></>,
+        view: 'groups',
+      }
+    case 'group_invite_accepted':
+      return {
+        icon: UserCheck,
+        tone: 'green',
+        actor: actor || 'Someone',
+        text: <>joined <b>{p.groupName || 'your group'}</b></>,
+        view: 'groups',
+      }
+    case 'group_invite_declined':
+      return {
+        icon: UserX,
+        tone: 'grey',
+        actor: actor || 'Someone',
+        text: <>declined your invitation to <b>{p.groupName || 'your group'}</b></>,
+        view: 'groups',
+      }
+    case 'help_answer':
+      return {
+        icon: MessageCircle,
+        tone: 'blue',
+        actor: actor || 'An expert',
+        text: <>answered <b>{p.title || 'your question'}</b></>,
+        view: 'help',
+      }
+    case 'help_mentorship_offer':
+      return {
+        icon: HeartHandshake,
+        tone: 'pink',
+        actor: actor || 'An alumnus',
+        text: <>offered mentorship on <b>{p.title || 'your question'}</b></>,
+        view: 'help',
+      }
+    case 'help_solved':
+      return {
+        icon: CheckCircle2,
+        tone: 'green',
+        actor: actor || 'A student',
+        text: <>marked your answer as solved</>,
+        view: 'help',
+      }
+    case 'verification_update':
+      return {
+        icon: ShieldCheck,
+        tone: p.status === 'verified' ? 'green' : 'amber',
+        text: (
+          <>
+            Your account is now <b>{p.status}</b>
+            {p.reason ? ` — ${p.reason}` : ''}
+          </>
+        ),
+        view: 'profile',
+      }
+    case 'expertise_verification':
+      return {
+        icon: BadgeCheck,
+        tone: p.status === 'verified' ? 'green' : 'amber',
+        text: (
+          <>
+            Expertise tag <b>{p.status}</b>
+            {p.reason ? ` — ${p.reason}` : ''}
+          </>
+        ),
+        view: 'help',
+      }
+    default:
+      return { icon: Bell, tone: 'grey', text: <>New campus update</>, view: null }
+  }
+}

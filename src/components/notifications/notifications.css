@@ -1,0 +1,224 @@
+/* Notifications dropdown in the header. */
+
+.notif-panel {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  right: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: min(24rem, calc(100vw - 1.5rem));
+  max-height: min(34rem, calc(100vh - 6rem));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 24px 48px -20px rgba(36, 26, 53, 0.35);
+}
+
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 0.9rem 0.5rem 1rem;
+}
+
+.notif-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.notif-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.notif-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--purple);
+  background: transparent;
+  cursor: pointer;
+}
+
+.notif-text-button:hover {
+  background: var(--purple-soft);
+}
+
+.notif-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0 1rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.notif-tabs button {
+  padding: 0.3rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.notif-tabs button:hover {
+  background: var(--surface-soft);
+}
+
+.notif-tabs button.is-active {
+  color: var(--purple-deep);
+  background: var(--purple-soft);
+}
+
+.notif-error {
+  margin: 0.5rem 1rem 0;
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--danger);
+}
+
+.notif-list {
+  flex: 1;
+  margin: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.notif-item {
+  border-radius: 10px;
+}
+
+.notif-item.is-unread {
+  background: rgba(124, 58, 237, 0.05);
+}
+
+.notif-item + .notif-item {
+  margin-top: 0.15rem;
+}
+
+.notif-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 0.65rem 0.65rem 0.65rem 0.6rem;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.notif-main:hover {
+  background: var(--surface-soft);
+}
+
+.notif-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+}
+
+.notif-icon--purple { color: var(--purple); background: var(--purple-soft); }
+.notif-icon--green { color: #15803d; background: #ecfdf3; }
+.notif-icon--blue { color: #1d4ed8; background: #eff6ff; }
+.notif-icon--pink { color: #be185d; background: #fdf2f8; }
+.notif-icon--amber { color: #b54708; background: #fffaeb; }
+.notif-icon--grey { color: #667085; background: #f2f4f7; }
+
+.notif-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.notif-text {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.notif-text b {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.notif-time {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.notif-item.is-unread .notif-time {
+  color: var(--purple);
+}
+
+.notif-dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--purple);
+}
+
+.notif-actions {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0 0.65rem 0.65rem 3.5rem;
+}
+
+.notif-state {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--faint);
+}
+
+.notif-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 2.2rem 1.5rem 2.4rem;
+  text-align: center;
+}
+
+.notif-empty span {
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  margin-bottom: 0.3rem;
+  border-radius: 50%;
+  color: var(--purple);
+  background: var(--purple-soft);
+}
+
+.notif-empty strong {
+  font-size: 0.86rem;
+}
+
+.notif-empty small {
+  max-width: 17rem;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--faint);
+}

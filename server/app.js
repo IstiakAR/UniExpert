@@ -1,8 +1,7 @@
 import express from 'express'
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   COOKIE_NAME,
@@ -20,6 +19,7 @@ import { registerOtpRoutes } from './otp.js'
 import { attachTagsToPost, cleanTagList, DOMAIN_IDS, registerTagRoutes } from './tags.js'
 import { registerHelpRoutes } from './help.js'
 import { registerNotificationAndReportRoutes } from './notifications.js'
+import { registerGroupRoutes } from './groups/index.js'
 import { config } from './config.js'
 import {
   STATE_COOKIE,
@@ -35,7 +35,9 @@ import {
 } from './google-oauth.js'
 import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
-import { asString, parseId } from './validation.js'
+import { asString, cleanDataUrl, parseId } from './validation.js'
+import { cleanPostMedia, persistPostMedia, uploadDir } from './posts/media.js'
+import { listComments, listPosts, listPostsFor, loadVisiblePost } from './posts/queries.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/
 const ROLES = ['student', 'faculty', 'alumni', 'expert']
@@ -65,51 +67,6 @@ const PROFILE_RECORD_FIELDS = {
 }
 const ROLE_CHANGE_ROLES = new Set(['student', 'alumni', 'faculty'])
 const ROLE_EVIDENCE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
-const POST_MEDIA_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'])
-const POST_MEDIA_EXTENSIONS = new Map([
-  ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'], ['image/gif', 'gif'],
-  ['video/mp4', 'mp4'], ['video/webm', 'webm'], ['video/quicktime', 'mov'],
-])
-const uploadDir = fileURLToPath(new URL('./uploads/', import.meta.url))
-
-function cleanDataUrl(value, allowedMimes, maxLength) {
-  if (typeof value !== 'string' || value.length > maxLength) return null
-  const match = /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value)
-  if (!match || !allowedMimes.has(match[1])) return null
-  return { mimeType: match[1], data: value }
-}
-
-function cleanPostMedia(value) {
-  if (!Array.isArray(value)) return value == null ? [] : null
-  if (value.length > 4) return null
-  const result = []
-  let totalLength = 0
-  for (const item of value) {
-    const file = cleanDataUrl(item?.data, POST_MEDIA_MIMES, 9_000_000)
-    if (!file) return null
-    totalLength += file.data.length
-    if (totalLength > 10_000_000) return null
-    result.push({
-      type: file.mimeType.startsWith('video/') ? 'video' : 'image',
-      mimeType: file.mimeType,
-      name: asString(item?.name).trim().slice(0, 120) || 'Post attachment',
-      data: file.data,
-    })
-  }
-  return result
-}
-
-async function persistPostMedia(media) {
-  if (!media.length) return []
-  await mkdir(uploadDir, { recursive: true })
-  return Promise.all(media.map(async (item) => {
-    const extension = POST_MEDIA_EXTENSIONS.get(item.mimeType)
-    const filename = `${randomUUID()}.${extension}`
-    await writeFile(join(uploadDir, filename), Buffer.from(item.data.split(',')[1], 'base64'), { flag: 'wx' })
-    return { type: item.type, mimeType: item.mimeType, name: item.name, url: `/uploads/${filename}` }
-  }))
-}
-
 function cleanProfileData(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const result = {}
@@ -172,12 +129,20 @@ const publicUser = (row) =>
       }
     : null
 
+// Selects every user column plus whether a Google account is linked, which
+// the profile needs to hide its "Link institutional Gmail" action.
+const USER_WITH_GOOGLE = `users.*, EXISTS (
+  SELECT 1 FROM oauth_accounts oa
+  WHERE oa.user_id = users.id AND oa.provider = 'google'
+) AS google_linked`
+
 const privateUser = (row) => row
   ? {
       ...publicUser(row),
       email: row.email,
       registrationNumber: row.registration_number || '',
       profileData: row.profile_data || {},
+      googleLinked: Boolean(row.google_linked),
     }
   : null
 
@@ -235,7 +200,7 @@ async function loadSession(req, res, next) {
       return next()
     }
 
-    const userResult = await query('SELECT * FROM users WHERE id = $1', [
+    const userResult = await query(`SELECT ${USER_WITH_GOOGLE} FROM users WHERE id = $1`, [
       parsed.userId,
     ])
     const user = userResult.rows[0]
@@ -263,75 +228,6 @@ async function loadSession(req, res, next) {
 function requireAuth(req, res, next) {
   if (!req.user) return fail(res, 401, 'Please sign in to continue.')
   next()
-}
-
-async function listPosts(viewerId) {
-  const { rows } = await query(
-    `SELECT posts.*, users.name AS author_name, users.role AS author_role,
-            users.campus AS author_campus,
-            (SELECT COUNT(*)::int FROM post_comments
-              WHERE post_id = posts.id AND deleted_at IS NULL) AS comment_count,
-            COALESCE(
-              (SELECT ARRAY_AGG(t.slug ORDER BY t.slug)
-               FROM post_tags pt
-               JOIN tags t ON t.id = pt.tag_id
-               WHERE pt.post_id = posts.id),
-              ARRAY[]::text[]
-            ) AS post_tags,
-            EXISTS(
-              SELECT 1 FROM post_reactions
-              WHERE post_id = posts.id AND user_id = $1
-            ) AS liked
-     FROM posts
-     JOIN users ON users.id = posts.author_id
-     WHERE posts.deleted_at IS NULL
-     ORDER BY posts.id DESC
-     LIMIT 50`,
-    [viewerId ?? -1],
-  )
-
-  return rows.map((row) => ({
-    id: row.id,
-    body: row.body,
-    tag: row.tag,
-    domain: row.domain || null,
-    tags: Array.isArray(row.post_tags) ? row.post_tags : [],
-    media: Array.isArray(row.media) ? row.media : [],
-    createdAt: row.created_at,
-    likes: row.like_count,
-    liked: Boolean(row.liked),
-    commentCount: row.comment_count,
-    author: {
-      id: row.author_id,
-      name: row.author_name,
-      role: row.author_role,
-      campus: row.author_campus,
-    },
-  }))
-}
-
-async function listComments(postId) {
-  const { rows } = await query(
-    `SELECT post_comments.*, users.name AS author_name,
-            users.role AS author_role, users.campus AS author_campus
-     FROM post_comments
-     JOIN users ON users.id = post_comments.author_id
-     WHERE post_comments.post_id = $1 AND post_comments.deleted_at IS NULL
-     ORDER BY post_comments.id ASC`,
-    [postId],
-  )
-
-  return rows.map((row) => ({
-    id: row.id,
-    body: row.body,
-    createdAt: row.created_at,
-    author: {
-      id: row.author_id,
-      name: row.author_name,
-      role: row.author_role,
-      campus: row.author_campus,
-    },
-  }))
 }
 
 async function requestRow(id) {
@@ -542,7 +438,7 @@ export function createApp() {
       return fail(res, 401, 'Wrong email or password — try again.')
     }
 
-    const { rows } = await query('SELECT * FROM users WHERE email = $1', [
+    const { rows } = await query(`SELECT ${USER_WITH_GOOGLE} FROM users WHERE email = $1`, [
       email,
     ])
     const user = rows[0]
@@ -822,7 +718,7 @@ export function createApp() {
            location = $6, interests = $7, role = $8, profile_data = $9,
            updated_at = now()
        WHERE id = $10
-       RETURNING *`,
+       RETURNING ${USER_WITH_GOOGLE}`,
       [name, about, headline, department, studyYear, location, interests, role, profileData, req.user.id],
     )
     res.json({ user: privateUser(rows[0]) })
@@ -928,6 +824,7 @@ export function createApp() {
 
   registerHelpRoutes(app, { route, requireAuth, writeLimiter })
   registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter })
+  registerGroupRoutes(app, { route, requireAuth, writeLimiter })
 
   // ---------- Posts ----------
 
@@ -967,22 +864,21 @@ export function createApp() {
     const body = asString(req.body?.body).trim()
     if (!postId) return fail(res, 400, 'That post id is invalid.')
     if (body.length > 600) return fail(res, 400, 'Keep posts under 600 characters.')
-    const { rows } = await query(
-      'SELECT author_id, media FROM posts WHERE id = $1 AND deleted_at IS NULL',
-      [postId],
-    )
-    if (!rows[0]) return fail(res, 404, 'That post no longer exists.')
-    if (rows[0].author_id !== req.user.id && req.user.role !== 'admin') {
+    const post = await loadVisiblePost(postId, req.user.id)
+    if (!post) return fail(res, 404, 'That post no longer exists.')
+    if (post.author_id !== req.user.id && req.user.role !== 'admin') {
       return fail(res, 403, 'You can only edit your own posts.')
     }
-    if (body.length < 3 && !rows[0].media?.length) return fail(res, 400, 'Write at least 3 characters.')
+    if (body.length < 3 && !post.media?.length) return fail(res, 400, 'Write at least 3 characters.')
     await query('UPDATE posts SET body = $1, updated_at = now() WHERE id = $2', [body, postId])
-    res.json({ posts: await listPosts(req.user.id) })
+    res.json({ posts: await listPostsFor(post, req.user.id) })
   }))
 
   app.post('/api/posts/:id/like', requireAuth, route(async (req, res) => {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
+    const visible = await loadVisiblePost(postId, req.user.id)
+    if (!visible) return fail(res, 404, 'That post no longer exists.')
 
     const result = await transaction(async (client) => {
       const post = await client.query(
@@ -1015,19 +911,16 @@ export function createApp() {
     })
 
     if (!result) return fail(res, 404, 'That post no longer exists.')
-    res.json({ posts: await listPosts(req.user.id) })
+    res.json({ posts: await listPostsFor(visible, req.user.id) })
   }))
 
   app.get('/api/posts/:id/comments', route(async (req, res) => {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
 
-    const post = await query(
-      'SELECT id FROM posts WHERE id = $1 AND deleted_at IS NULL',
-      [postId],
-    )
-    if (!post.rows[0]) return fail(res, 404, 'That post no longer exists.')
-
+    if (!(await loadVisiblePost(postId, req.user?.id))) {
+      return fail(res, 404, 'That post no longer exists.')
+    }
     res.json({ comments: await listComments(postId) })
   }))
 
@@ -1041,11 +934,9 @@ export function createApp() {
       return fail(res, 400, 'Keep replies under 400 characters.')
     }
 
-    const post = await query(
-      'SELECT id FROM posts WHERE id = $1 AND deleted_at IS NULL',
-      [postId],
-    )
-    if (!post.rows[0]) return fail(res, 404, 'That post no longer exists.')
+    if (!(await loadVisiblePost(postId, req.user.id))) {
+      return fail(res, 404, 'That post no longer exists.')
+    }
 
     await transaction(async (client) => {
       await client.query(
@@ -1068,11 +959,7 @@ export function createApp() {
     const postId = parseId(req.params.id)
     if (!postId) return fail(res, 400, 'That post id is invalid.')
 
-    const { rows } = await query(
-      'SELECT author_id FROM posts WHERE id = $1 AND deleted_at IS NULL',
-      [postId],
-    )
-    const post = rows[0]
+    const post = await loadVisiblePost(postId, req.user.id)
     if (!post) return fail(res, 404, 'That post no longer exists.')
     if (post.author_id !== req.user.id && req.user.role !== 'admin') {
       return fail(res, 403, 'You can only delete your own posts.')
@@ -1080,7 +967,7 @@ export function createApp() {
 
     // Soft delete keeps comment threads and reports intact.
     await query('UPDATE posts SET deleted_at = now() WHERE id = $1', [postId])
-    res.json({ posts: await listPosts(req.user.id) })
+    res.json({ posts: await listPostsFor(post, req.user.id) })
   }))
 
   // ---------- Mentorship ----------

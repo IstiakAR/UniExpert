@@ -3,7 +3,7 @@ import { RefreshCw, X } from 'lucide-react'
 import { api } from '../lib/api'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
-import GroupsView from '../components/dashboard/GroupsView'
+import GroupsPage from '../components/groups/GroupsPage'
 import HelpView from '../components/dashboard/HelpView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
@@ -12,14 +12,13 @@ import MessengerView from '../components/dashboard/MessengerView'
 import MobileNav from '../components/dashboard/MobileNav'
 import FloatingDock from '../components/dashboard/FloatingDock'
 import ProfileView from '../components/dashboard/ProfileView'
-import RightSidebar from '../components/dashboard/RightSidebar'
+import RightSidebar from '../components/rightbar/RightSidebar'
 import TagView from '../components/dashboard/TagView'
 import {
   CATEGORIES,
   categoryForTag,
   loadBookmarks,
   saveBookmarks,
-  sortPosts,
 } from '../components/dashboard/shared'
 import './DashboardPage.css'
 
@@ -40,12 +39,19 @@ export default function DashboardPage({
   const [feedMode, setFeedMode] = useState('for-you')
   const [sort, setSort] = useState('new')
   const [openThreadId, setOpenThreadId] = useState(null)
+  const [groupToOpen, setGroupToOpen] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState(flash)
   const [reloadKey, setReloadKey] = useState(0)
   const [roleChangeRequest, setRoleChangeRequest] = useState(null)
+
+  // The dashboard reads one step larger than the landing/login screens.
+  useEffect(() => {
+    document.documentElement.classList.add('dash-root')
+    return () => document.documentElement.classList.remove('dash-root')
+  }, [])
 
   // The flash message is only needed once; clear it upstream after mount so a
   // later navigation does not show it again.
@@ -106,6 +112,12 @@ export default function DashboardPage({
     }
     setCategory('all')
     setOpenThreadId(null)
+    setGroupToOpen(null)
+  }
+
+  function openGroup(id) {
+    openView('groups')
+    setGroupToOpen(id)
   }
 
   function openCategory(next) {
@@ -273,7 +285,6 @@ export default function DashboardPage({
     view === 'home' && category === 'all' && feedMode === 'for-you' && interests.length > 0
   const interestFeedPosts = feedPosts
 
-  const recentPosts = sortPosts(posts, 'new').slice(0, 4)
   const searchPlaceholder =
     view === 'groups'
       ? 'Search categories'
@@ -315,8 +326,7 @@ export default function DashboardPage({
           setQuery('')
           openView('home')
         }}
-        recentPosts={recentPosts}
-        onOpenPost={openPost}
+        onNavigate={openView}
         onOpenProfile={() => openView('profile')}
         onOpenBookmarks={() => openView('bookmarks')}
         onSignOut={onSignOut}
@@ -362,15 +372,9 @@ export default function DashboardPage({
               Loading your campus feed…
             </div>
           ) : view === 'help' ? (
-            <HelpView user={profile} />
+            <HelpView />
           ) : view === 'groups' ? (
-            <GroupsView
-              term={query}
-              onOpenCategory={(next) => {
-                openCategory(next)
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
-            />
+            <GroupsPage key={groupToOpen ?? 'list'} user={profile} term={query} initialGroupId={groupToOpen} />
           ) : view === 'tag' && activeTagSlug ? (
             <TagView
               key={activeTagSlug}
@@ -397,6 +401,7 @@ export default function DashboardPage({
               roleChangeRequest={roleChangeRequest}
               onShareProfile={handleShareProfile}
               onLinkGoogle={() => window.location.assign('/api/auth/google/start')}
+              googleLinked={Boolean(profile.googleLinked)}
               onCreate={handleCreatePost}
               onEditPost={handleEditPost}
               onDeletePost={handleDeletePost}
@@ -423,11 +428,14 @@ export default function DashboardPage({
 
         {view !== 'mentorship' && view !== 'messages' && (
           <RightSidebar
+            user={profile}
             posts={posts}
             stats={stats}
             category={view === 'home' ? category : null}
-            onOpenCategory={openCategory}
             onOpenPost={openPost}
+            onOpenGroups={() => openView('groups')}
+            onOpenGroup={openGroup}
+            onOpenMentorship={() => openView('mentorship')}
           />
         )}
       </div>

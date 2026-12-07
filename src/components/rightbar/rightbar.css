@@ -1,0 +1,191 @@
+/* Right-hand rail: trending posts, your groups, mentors. The card frame
+   (.rail-card, .rail-card-head, .rail-action) lives in DashboardPage.css
+   because Help and tag pages use it too. */
+
+/* Trending */
+
+.trend-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trend-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 0.35rem;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.trend-item:hover {
+  background: var(--surface-soft);
+}
+
+.trend-list li + li .trend-item {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+}
+
+.trend-rank {
+  flex: none;
+  width: 1.3rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--line-strong);
+}
+
+.trend-list li:first-child .trend-rank {
+  color: var(--purple);
+}
+
+.trend-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.trend-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.trend-item:hover .trend-title {
+  color: var(--purple-deep);
+}
+
+.trend-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.trend-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.trend-meta span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Your groups */
+
+.rail-invite-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid rgba(109, 40, 217, 0.25);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--purple-deep);
+  background: var(--purple-soft);
+  cursor: pointer;
+}
+
+.rail-group-links,
+.rail-mentor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-group-links button,
+.rail-mentor-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.45rem 0.35rem;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.rail-group-links button:hover,
+.rail-mentor-list button:hover {
+  background: var(--surface-soft);
+}
+
+.rail-group-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--purple);
+  background: var(--purple-soft);
+}
+
+.rail-group-text,
+.rail-mentor-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rail-group-text strong,
+.rail-mentor-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-mentor-text strong svg {
+  flex: none;
+  color: var(--purple);
+}
+
+.rail-group-text small,
+.rail-mentor-text small {
+  overflow: hidden;
+  font-size: 0.7rem;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

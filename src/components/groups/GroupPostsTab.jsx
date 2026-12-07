@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react'
+import { MessageSquare } from 'lucide-react'
+import { api } from '../../lib/api'
+import Composer from '../dashboard/Composer'
+import EmptyState from '../dashboard/EmptyState'
+import PostCard from '../dashboard/PostCard'
+
+// The group's own feed. Likes and comments go through the regular post
+// routes; the server only allows them for members of this group.
+export default function GroupPostsTab({ group, user }) {
+  const [posts, setPosts] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    api.groupPosts(group.id)
+      .then((res) => {
+        if (alive) setPosts(res.posts)
+      })
+      .catch((err) => {
+        if (alive) setError(err.message)
+      })
+    return () => {
+      alive = false
+    }
+  }, [group.id])
+
+  async function create(body, _tag, media) {
+    const res = await api.createGroupPost(group.id, body, media)
+    setPosts(res.posts)
+  }
+
+  async function like(id) {
+    try {
+      const res = await api.likePost(id)
+      setPosts(res.posts)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function comment(id, body) {
+    const res = await api.createComment(id, body)
+    setPosts((current) =>
+      current.map((post) => (post.id === id ? { ...post, commentCount: res.comments.length } : post)),
+    )
+    return res.comments
+  }
+
+  return (
+    <div className="group-tab">
+      <Composer user={user} onCreate={create} simple audience={group.name} />
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      {posts === null ? (
+        <div className="loading-state">Loading posts…</div>
+      ) : posts.length === 0 ? (
+        <EmptyState
+          icon={MessageSquare}
+          title="No posts yet"
+          message="Start the conversation. Only members of this group can see what is shared here."
+        />
+      ) : (
+        <div className="post-list">
+          {posts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              user={user}
+              onLike={like}
+              onComment={comment}
+              onOpenTag={() => {}}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -13,10 +13,15 @@ export async function createNotification({ userId, kind, subjectId = null, paylo
 export function registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter }) {
   app.get('/api/notifications', requireAuth, route(async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, kind, subject_id, payload, read_at, created_at
-       FROM notifications
-       WHERE user_id = $1
-       ORDER BY id DESC
+      `SELECT n.id, n.kind, n.subject_id, n.payload, n.read_at, n.created_at,
+              gm.status AS invite_status
+       FROM notifications n
+       LEFT JOIN group_members gm
+         ON n.kind = 'group_invite'
+        AND gm.group_id = n.subject_id
+        AND gm.user_id = n.user_id
+       WHERE n.user_id = $1
+       ORDER BY n.id DESC
        LIMIT 25`,
       [req.user.id],
     )
@@ -29,6 +34,9 @@ export function registerNotificationAndReportRoutes(app, { route, requireAuth, w
         subjectId: r.subject_id,
         payload: r.payload || {},
         readAt: r.read_at,
+        // For group invites: 'invited' while it can still be answered,
+        // 'active' once accepted, null once declined or withdrawn.
+        ...(r.kind === 'group_invite' ? { inviteStatus: r.invite_status || null } : {}),
         createdAt: r.created_at,
       })),
     })

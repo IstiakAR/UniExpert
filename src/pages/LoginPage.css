@@ -640,6 +640,78 @@
   color: rgba(255, 255, 255, 0.86);
 }
 
+/* Searchable select used by the sign-up form (Role, Department, Session). */
+.join-search {
+  width: 100%;
+  padding: 0.7rem 2.6rem 0.7rem 0.95rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.85rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  outline: none;
+  transition: border-color 0.25s var(--ease-out), background 0.25s var(--ease-out),
+    box-shadow 0.25s var(--ease-out);
+}
+
+.join-search::placeholder {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.join-search:focus {
+  border-color: rgba(250, 204, 21, 0.7);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 0 0 4px rgba(250, 204, 21, 0.12),
+    0 8px 24px -8px rgba(250, 204, 21, 0.25);
+}
+
+.join-menu {
+  margin-top: 0.35rem;
+  padding: 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.85rem;
+  background: #1c0d33;
+  box-shadow: 0 18px 38px rgba(8, 3, 20, 0.55);
+}
+
+.join-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.48rem 0.6rem;
+  border: 0;
+  border-radius: 0.45rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.86);
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.join-option:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.join-option[aria-selected='true'] {
+  font-weight: 700;
+  color: #fff;
+  background: rgba(124, 58, 237, 0.3);
+}
+
+.join-empty {
+  margin: 0.5rem 0.35rem;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
 #login-email {
   padding-right: 4.25rem;
 }

@@ -59,27 +59,6 @@ const ACADEMIC_SESSIONS = Array.from(
     return `${year}-${String((year + 1) % 100).padStart(2, '0')}`
   },
 )
-const joinDropdownMenuStyle = {
-  marginTop: '0.35rem',
-  padding: '0.45rem',
-  border: '1px solid #d5cee3',
-  borderRadius: '0.85rem',
-  background: '#fff',
-  boxShadow: '0 8px 22px rgba(20, 12, 34, 0.18)',
-}
-const joinSearchStyle = {
-  width: '100%',
-  padding: '0.7rem 2.6rem 0.7rem 0.95rem',
-  border: '1px solid #d5cee3',
-  borderRadius: '0.85rem',
-  font: 'inherit',
-  fontSize: '0.9rem',
-  fontWeight: 500,
-  color: '#241a35',
-  background: '#fff',
-  outline: 'none',
-}
-
 function SearchableDropdown({
   id,
   label,
@@ -156,7 +135,7 @@ function SearchableDropdown({
               aria-controls={`${id}-options`}
               aria-expanded="true"
               aria-required={required}
-              style={joinSearchStyle}
+              className="join-search"
             />
             <ChevronDown
               size={16}
@@ -165,7 +144,7 @@ function SearchableDropdown({
                 position: 'absolute',
                 right: '0.8rem',
                 top: '50%',
-                color: '#241a35',
+                color: 'rgba(255, 255, 255, 0.75)',
                 pointerEvents: 'none',
                 transform: 'translateY(-50%) rotate(180deg)',
               }}
@@ -206,7 +185,7 @@ function SearchableDropdown({
           </button>
         )}
         {open && (
-          <div style={joinDropdownMenuStyle}>
+          <div className="join-menu">
             <div
               id={`${id}-options`}
               role="listbox"
@@ -220,37 +199,16 @@ function SearchableDropdown({
                     key={option.value}
                     type="button"
                     role="option"
+                    className="join-option"
                     aria-selected={active}
                     onClick={() => choose(option)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      width: '100%',
-                      padding: '0.48rem 0.6rem',
-                      border: 0,
-                      borderRadius: '0.45rem',
-                      font: 'inherit',
-                      fontSize: '0.82rem',
-                      fontWeight: active ? 700 : 500,
-                      textAlign: 'left',
-                      color: '#18131e',
-                      background: active ? '#eee8fb' : '#fff',
-                      cursor: 'pointer',
-                    }}
-                    onMouseEnter={(event) => {
-                      event.currentTarget.style.background = active ? '#eee8fb' : '#f3f4f6'
-                    }}
-                    onMouseLeave={(event) => {
-                      event.currentTarget.style.background = active ? '#eee8fb' : '#fff'
-                    }}
                   >
                     {option.label}
-                    {active && <Check size={14} color="#4c1d95" />}
+                    {active && <Check size={14} color="#c4b5fd" />}
                   </button>
                 )
               }) : (
-                <p style={{ margin: '0.5rem 0.35rem', fontSize: '0.75rem', color: '#655b75' }}>
+                <p className="join-empty">
                   No matching options
                 </p>
               )}

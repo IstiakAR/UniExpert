@@ -32,6 +32,13 @@ OS user. If your local server uses a different user or password, copy
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/uniexpert
 ```
 
+For a hosted database such as Neon, paste the **pooled** connection string into
+`DATABASE_URL` (its host contains `-pooler`). Migrations automatically use the
+direct, unpooled endpoint; set `DIRECT_URL` if your provider's pooler uses a
+different host shape. `npm run db:setup` only applies migrations on a hosted
+database, since it already exists. `npm run db:reset` refuses remote hosts
+unless `ALLOW_REMOTE_RESET=1` is set.
+
 Migrations in `server/migrations/` are applied automatically on boot and by
 `db:setup`, so after `git pull` you only restart the server. Demo content is
 seeded once; set `SEED_DEMO_DATA=0` to skip it.
@@ -163,7 +170,8 @@ take precedence).
 | `ADMIN_RATE_LIMIT_MAX` | `8` | Admin console login attempts per IP per 15 minutes. |
 | `NODE_ENV` | development | Set to `production` to require `SESSION_SECRET` and mark cookies `Secure`. |
 | `PORT` | `4000` | API / production server port. |
-| `DATABASE_URL` | `postgres:///uniexpert` | PostgreSQL connection string. Tests create their own throwaway database. |
+| `DATABASE_URL` | `postgres:///uniexpert` | PostgreSQL connection string. For Neon, use the pooled (`-pooler`) URL. Tests create their own throwaway database. |
+| `DIRECT_URL` | derived | Optional direct/unpooled connection used only for migrations. Derived automatically for Neon pooler hosts. |
 | `DATABASE_POOL_MAX` | `10` | Maximum pooled connections per process. |
 | `SEED_DEMO_DATA` | enabled | Set to `0` to skip demo seeding. |
 | `SESSION_TTL_DAYS` | `7` | Session and cookie lifetime. |
@@ -225,10 +233,12 @@ npm run lint
 npm run build
 ```
 
-The suite never touches the development database: before importing any server
-module it creates a database named `uniexpert_test_<random>`, applies the
-migrations, and drops it afterwards. Each test truncates the tables, so it is
-safe to run repeatedly or in parallel. The role in `DATABASE_URL` needs
+The suite never touches the configured database: before importing any server
+module it creates a database named `uniexpert_test_<random>` on the local
+PostgreSQL server, applies the migrations, and drops it afterwards. Each test
+truncates the tables, so it is safe to run repeatedly or in parallel. A remote
+`DATABASE_URL` (Neon, for example) is ignored; set `TEST_DATABASE_URL` to run
+the suite somewhere else. The role that creates the test database needs
 `CREATEDB`; on a stock local PostgreSQL your OS user already has it.
 
 ## How the pieces fit
@@ -338,8 +348,10 @@ npm run preview      # Express serves dist/ and the API on :4000
 
 The server refuses to start in production without a 32+ character
 `SESSION_SECRET`, and it applies any pending migrations on boot. Run
-`npm run db:setup` once against the production database to create it. Serve it behind TLS (the app itself does not terminate TLS)
-and set `TRUST_PROXY=1` only when a trusted proxy is in front.
+`npm run db:setup` once against the production database to create or migrate it
+(hosted databases such as Neon are migrated only). Serve it behind TLS (the app
+itself does not terminate TLS) and set `TRUST_PROXY=1` only when a trusted proxy
+is in front.
 
 ## Known limitations
 

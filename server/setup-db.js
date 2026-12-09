@@ -1,27 +1,21 @@
 #!/usr/bin/env node
-// Creates the local development database and applies the schema.
+// Applies the schema to the configured database.
 //
 //   npm run db:setup            # database from DATABASE_URL (default: uniexpert)
 //   DATABASE_URL=... npm run db:setup
 //
 // Safe to run repeatedly: it only creates what is missing and then applies any
 // pending migration files, so it is also the "pull and get up to date" command.
+// Local PostgreSQL databases are created on demand; hosted databases such as
+// Neon already exist, so the script only migrates them.
+//
+// Migrations use DIRECT_URL when set and otherwise the unpooled form of a Neon
+// pooler URL, because the advisory lock needs a stable session.
 import pg from 'pg'
+import { config } from './config.js'
 
-const target = process.env.DATABASE_URL || process.env.PG_URL
-
-let url
-try {
-  url = new URL(
-    target ||
-      `postgres:///${process.env.PGDATABASE || process.env.PGUSER || 'uniexpert'}`,
-  )
-} catch {
-  console.error('[db:setup] DATABASE_URL is not a valid connection string.')
-  process.exit(1)
-}
-
-const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ''))
+const target = new URL(config.databaseDirectUrl)
+const databaseName = decodeURIComponent(target.pathname.replace(/^\//, ''))
 if (!databaseName) {
   console.error(
     '[db:setup] No database name in the connection string. Example: postgres:///uniexpert or postgres://user:pass@localhost:5432/uniexpert',
@@ -29,44 +23,47 @@ if (!databaseName) {
   process.exit(1)
 }
 
-// Connect to the maintenance database to create the target if needed.
-const adminUrl = new URL(url)
-adminUrl.pathname = '/postgres'
+const { migrate, closeDatabase } = await import('./db.js')
 
-const admin = new pg.Client({ connectionString: adminUrl.toString() })
+const host = target.hostname || 'the local socket'
 
-try {
-  await admin.connect()
-} catch (error) {
-  console.error(
-    `[db:setup] Could not reach PostgreSQL at ${adminUrl.host || 'the local socket'}.`,
-  )
-  console.error(`           ${error.message}`)
-  console.error(
-    '           Is the server running? Try: sudo systemctl start postgresql',
-  )
-  process.exit(1)
-}
+async function createDatabase() {
+  // Connect to the maintenance database to create the target.
+  const adminUrl = new URL(target)
+  adminUrl.pathname = '/postgres'
+  const admin = new pg.Client({ connectionString: adminUrl.toString() })
 
-const existing = await admin.query(
-  'SELECT 1 FROM pg_database WHERE datname = $1',
-  [databaseName],
-)
-if (existing.rowCount === 0) {
+  try {
+    await admin.connect()
+  } catch (error) {
+    console.error(`[db:setup] Could not reach PostgreSQL at ${host}.`)
+    console.error(`           ${error.message}`)
+    process.exit(1)
+  }
+
   // Identifiers cannot be parameterized, so quote it safely.
   await admin.query(`CREATE DATABASE "${databaseName.replace(/"/g, '""')}"`)
+  await admin.end()
   console.log(`[db:setup] created database "${databaseName}"`)
-} else {
-  console.log(`[db:setup] database "${databaseName}" already exists`)
 }
-await admin.end()
 
-process.env.DATABASE_URL = url.toString()
-
-const { migrate, closeDatabase } = await import('./db.js')
 try {
-  await migrate()
-  console.log('[db:setup] schema is up to date')
+  try {
+    await migrate()
+  } catch (error) {
+    // 3D000 = invalid_catalog_name: the database itself does not exist yet.
+    if (error.code !== '3D000') {
+      console.error(`[db:setup] Could not connect to PostgreSQL at ${host}.`)
+      console.error(`           ${error.message}`)
+      console.error(
+        '           Is the server running? Try: sudo systemctl start postgresql',
+      )
+      process.exit(1)
+    }
+    await createDatabase()
+    await migrate()
+  }
+  console.log(`[db:setup] schema is up to date on "${databaseName}"`)
 } finally {
   await closeDatabase()
 }

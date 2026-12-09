@@ -1,25 +1,6 @@
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
-import pg from 'pg'
 import { after, before, describe, it } from 'node:test'
-
-// Own throwaway database, so the run never touches the development data.
-process.env.NODE_ENV = 'test'
-process.env.SEED_DEMO_DATA = '0'
-process.env.RATE_LIMIT_DISABLED = '1'
-
-const sourceUrl = new URL(process.env.DATABASE_URL || process.env.PG_URL || 'postgres:///postgres')
-const TEST_DB_NAME = `uniexpert_test_${randomBytes(6).toString('hex')}`
-const testUrl = new URL(sourceUrl)
-testUrl.pathname = `/${TEST_DB_NAME}`
-process.env.DATABASE_URL = testUrl.toString()
-const adminUrl = new URL(sourceUrl)
-adminUrl.pathname = '/postgres'
-
-const admin = new pg.Client({ connectionString: adminUrl.toString() })
-await admin.connect()
-await admin.query(`CREATE DATABASE "${TEST_DB_NAME}"`)
-await admin.end()
+import '../scripts/test-db.js'
 
 const { createApp } = await import('../server/app.js')
 const { migrate, pool } = await import('../server/db.js')
@@ -37,11 +18,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  await pool.end()
-  const cleanup = new pg.Client({ connectionString: adminUrl.toString() })
-  await cleanup.connect()
-  await cleanup.query(`DROP DATABASE IF EXISTS "${TEST_DB_NAME}" WITH (FORCE)`)
-  await cleanup.end()
 })
 
 async function jsonReq(path, { method = 'GET', body, cookie } = {}) {

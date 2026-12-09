@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import '../scripts/test-db.js'
 
 process.env.RATE_LIMIT_DISABLED = '1'
 
@@ -20,7 +21,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  await pool.end()
 })
 
 async function jsonReq(path, { method = 'GET', body, cookie, headers = {} } = {}) {

@@ -51,11 +51,22 @@ export async function transaction(fn) {
 }
 
 export async function migrate() {
-  const client = await pool.connect()
+  // Migrations run on the direct connection; a pooled endpoint can reassign
+  // the underlying session and silently release the advisory lock.
+  const client = new pg.Client({ connectionString: config.databaseDirectUrl })
+  try {
+    await client.connect()
+  } catch (error) {
+    await client.end().catch(() => {})
+    throw error
+  }
+
+  let locked = false
   try {
     // A single advisory lock means two booting processes cannot migrate at
     // the same time; the second waits, then re-runs the idempotent file.
     await client.query('SELECT pg_advisory_lock(728391)')
+    locked = true
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         name       TEXT PRIMARY KEY,
@@ -91,8 +102,10 @@ export async function migrate() {
       }
     }
   } finally {
-    await client.query('SELECT pg_advisory_unlock(728391)')
-    client.release()
+    if (locked) {
+      await client.query('SELECT pg_advisory_unlock(728391)').catch(() => {})
+    }
+    await client.end()
   }
 }
 

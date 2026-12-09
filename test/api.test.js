@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { createSign, generateKeyPairSync, randomBytes } from 'node:crypto'
-import pg from 'pg'
+import { createSign, generateKeyPairSync } from 'node:crypto'
 import { after, before, beforeEach, describe, test } from 'node:test'
+import '../scripts/test-db.js'
 
 // Configure an isolated database before importing any server module.
-process.env.NODE_ENV = 'test'
-process.env.SEED_DEMO_DATA = '0'
 process.env.SESSION_SECRET = 'test-only-session-secret-0123456789abcdef'
-process.env.RATE_LIMIT_DISABLED = '1'
 
 // Google sign-in is configured up front: server/config.js reads these once at
 // import time. Tests stub the two Google endpoints rather than calling them.
@@ -17,27 +14,8 @@ process.env.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID
 process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret'
 process.env.GOOGLE_ALLOWED_DOMAINS = 'du.ac.bd'
 
-// Each run gets its own throwaway database, named after a random suffix, so
-// concurrent test runs and the development database never collide.
-const databaseUrl = process.env.DATABASE_URL || process.env.PG_URL
-const baseUrlObject = new URL(
-  databaseUrl || `postgres:///${process.env.PGUSER || 'postgres'}`,
-)
-const TEST_DB_NAME = `uniexpert_test_${randomBytes(6).toString('hex')}`
-const testUrl = new URL(baseUrlObject)
-testUrl.pathname = `/${TEST_DB_NAME}`
-process.env.DATABASE_URL = testUrl.toString()
-
-const adminUrl = new URL(baseUrlObject)
-adminUrl.pathname = '/postgres'
-
-const admin = new pg.Client({ connectionString: adminUrl.toString() })
-await admin.connect()
-await admin.query(`CREATE DATABASE "${TEST_DB_NAME}"`)
-await admin.end()
-
 const { createApp } = await import('../server/app.js')
-const { closeDatabase, migrate, query } = await import('../server/db.js')
+const { migrate, query } = await import('../server/db.js')
 const { createSessionToken, hashPassword } = await import('../server/auth.js')
 
 await migrate()
@@ -60,12 +38,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  await closeDatabase()
-
-  const cleanup = new pg.Client({ connectionString: adminUrl.toString() })
-  await cleanup.connect()
-  await cleanup.query(`DROP DATABASE IF EXISTS "${TEST_DB_NAME}" WITH (FORCE)`)
-  await cleanup.end()
 })
 
 beforeEach(async () => {

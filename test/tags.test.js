@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import '../scripts/test-db.js'
 
 process.env.RATE_LIMIT_DISABLED = '1'
 
 const { createApp } = await import('../server/app.js')
-const { migrate, pool } = await import('../server/db.js')
+const { migrate } = await import('../server/db.js')
 
 let server
 let baseUrl
@@ -19,7 +20,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  await pool.end()
 })
 
 async function jsonReq(path, { method = 'GET', body, cookie } = {}) {

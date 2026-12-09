@@ -39,6 +39,27 @@ const databaseUrl =
   env.PG_URL ||
   `postgres:///${env.PGDATABASE || 'uniexpert'}`
 
+// Migrations hold a session-level advisory lock, which a transaction-mode
+// pooler such as Neon's PgBouncer endpoint can drop mid-migration. Use an
+// explicit DIRECT_URL when one is configured; for Neon pooler hosts, derive the
+// unpooled host by dropping the "-pooler" label so `npm run db:setup` works
+// with only the pooled string in .env.
+function deriveDirectDatabaseUrl(value) {
+  const explicit = env.DIRECT_URL || env.DATABASE_URL_DIRECT
+  if (explicit) return explicit
+
+  try {
+    const url = new URL(value)
+    if (url.hostname.endsWith('.neon.tech') && url.hostname.includes('-pooler.')) {
+      url.hostname = url.hostname.replace('-pooler.', '.')
+      return url.toString()
+    }
+  } catch {
+    // Not a URL we can parse (e.g. a socket path); use it unchanged.
+  }
+  return value
+}
+
 if (isTest && !env.DATABASE_URL && !env.PG_URL && !env.PGDATABASE) {
   throw new Error(
     'Tests must set DATABASE_URL (or PG_URL/PGDATABASE) to a throwaway database.',
@@ -52,6 +73,7 @@ export const config = Object.freeze({
   isTest,
   port,
   databaseUrl,
+  databaseDirectUrl: deriveDirectDatabaseUrl(databaseUrl),
   databasePoolMax,
   // Demo rows use published passwords, so production only seeds when it is
   // explicitly asked for. A normal deployment starts empty and uses

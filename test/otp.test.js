@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import crypto from 'node:crypto'
+import '../scripts/test-db.js'
 
 // Disable real SMTP delivery during automated tests
 process.env.SMTP_USER = ''
@@ -23,7 +24,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  await pool.end()
 })
 
 async function post(path, body, cookie) {

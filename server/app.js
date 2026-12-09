@@ -20,6 +20,8 @@ import { attachTagsToPost, cleanTagList, DOMAIN_IDS, registerTagRoutes } from '.
 import { registerHelpRoutes } from './help.js'
 import { registerNotificationAndReportRoutes } from './notifications.js'
 import { registerGroupRoutes } from './groups/index.js'
+import { registerPeopleRoutes } from './people.js'
+import { registerMessagingRoutes } from './messaging.js'
 import { config } from './config.js'
 import {
   STATE_COOKIE,
@@ -825,6 +827,8 @@ export function createApp() {
   registerHelpRoutes(app, { route, requireAuth, writeLimiter })
   registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter })
   registerGroupRoutes(app, { route, requireAuth, writeLimiter })
+  registerPeopleRoutes(app, { route, requireAuth, publicUser })
+  registerMessagingRoutes(app, { route, requireAuth, writeLimiter, publicUser })
 
   // ---------- Posts ----------
 

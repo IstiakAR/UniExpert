@@ -4,38 +4,6 @@ import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import EmptyState from './EmptyState'
 
-// There is no messaging API yet: the database has conversations/messages
-// tables, but the server exposes no routes for them. Until that exists this
-// page keeps threads in localStorage so the UI can be reviewed, and says so
-// plainly rather than pretending messages were delivered.
-
-const storageKey = (userId) => `uniexpert:preview-messages:${userId}`
-
-// Ids for local-only preview rows. Kept outside the component so the render
-// path stays pure.
-function localId(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-}
-
-function loadThreads(userId) {
-  try {
-    const raw = window.localStorage.getItem(storageKey(userId))
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function saveThreads(userId, threads) {
-  try {
-    window.localStorage.setItem(storageKey(userId), JSON.stringify(threads))
-  } catch {
-    // Storage full or disabled: the preview just will not persist.
-  }
-}
-
 function timeLabel(value) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
@@ -51,92 +19,234 @@ function preview(text) {
   return clean.length > 46 ? `${clean.slice(0, 46)}…` : clean
 }
 
-export default function MessengerView({ user, term = '' }) {
-  const [threads, setThreads] = useState(() => loadThreads(user.id))
+export default function MessengerView({ user, term = '', initialPerson = null }) {
+  const initialPersonId = initialPerson?.id
+  const [conversations, setConversations] = useState([])
   const [activeId, setActiveId] = useState(null)
+  const [activePerson, setActivePerson] = useState(null)
+  const [messages, setMessages] = useState([])
   const [draft, setDraft] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [threadLoading, setThreadLoading] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [peopleQuery, setPeopleQuery] = useState('')
   const [people, setPeople] = useState([])
-  const [pickerError, setPickerError] = useState('')
+  const [peopleLoading, setPeopleLoading] = useState(false)
+  const [peopleError, setPeopleError] = useState('')
   const scrollRef = useRef(null)
 
-  // People you could message: the same verified mentor directory the
-  // mentorship page uses. Any real "start a chat" needs a server route.
   useEffect(() => {
-    let alive = true
-    api.experts()
+    let active = true
+    api.conversations()
       .then((data) => {
-        if (alive) setPeople((data.experts || []).filter((person) => person.id !== user.id))
+        if (!active) return
+        const items = data.conversations || []
+        setConversations(items)
+        if (!initialPersonId) {
+          setActiveId((current) => current ?? items[0]?.id ?? null)
+          setActivePerson((current) => current ?? items[0]?.person ?? null)
+        }
       })
-      .catch(() => {
-        if (alive) setPickerError('Could not load people to message.')
+      .catch((err) => {
+        if (active) setError(err.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
       })
     return () => {
-      alive = false
+      active = false
     }
-  }, [user.id])
+  }, [initialPersonId, user.id])
 
   useEffect(() => {
-    saveThreads(user.id, threads)
-  }, [threads, user.id])
+    if (!initialPerson?.id) return undefined
 
-  const visibleThreads = useMemo(() => {
+    let active = true
+    setError('')
+    setMessages([])
+    api.openConversation(initialPerson.id)
+      .then(async ({ conversationId }) => {
+        if (!active) return
+        setActiveId(conversationId)
+        setActivePerson(initialPerson)
+        setPickerOpen(false)
+        const data = await api.conversations()
+        if (active) setConversations(data.conversations || [])
+      })
+      .catch((err) => {
+        if (active) setError(err.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [initialPerson, user.id])
+
+  useEffect(() => {
+    if (!activeId) {
+      setActivePerson(null)
+      setMessages([])
+      return undefined
+    }
+
+    let active = true
+    setThreadLoading(true)
+    setError('')
+    api.conversation(activeId)
+      .then(async (data) => {
+        if (!active) return
+        setActivePerson(data.conversation.person)
+        setMessages(data.messages || [])
+        await api.markConversationRead(activeId)
+        if (active) {
+          setConversations((current) =>
+            current.map((item) =>
+              item.id === activeId ? { ...item, unreadCount: 0 } : item,
+            ),
+          )
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err.message)
+      })
+      .finally(() => {
+        if (active) setThreadLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activeId])
+
+  useEffect(() => {
+    if (!activeId) return undefined
+
+    let active = true
+    const timer = window.setInterval(async () => {
+      try {
+        const [inbox, thread] = await Promise.all([
+          api.conversations(),
+          api.conversation(activeId),
+        ])
+        if (!active) return
+        setError('')
+        setConversations(inbox.conversations || [])
+        setActivePerson(thread.conversation.person)
+        setMessages(thread.messages || [])
+        await api.markConversationRead(activeId)
+        if (active) {
+          setConversations((current) =>
+            current.map((item) =>
+              item.id === activeId ? { ...item, unreadCount: 0 } : item,
+            ),
+          )
+        }
+      } catch (err) {
+        if (active) setError(err.message)
+      }
+    }, 10000)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [activeId])
+
+  useEffect(() => {
+    if (!pickerOpen) return undefined
+
+    let active = true
+    const timer = window.setTimeout(() => {
+      setPeopleLoading(true)
+      setPeopleError('')
+      api.people(peopleQuery)
+        .then((data) => {
+          if (active) setPeople(data.people || [])
+        })
+        .catch((err) => {
+          if (active) setPeopleError(err.message)
+        })
+        .finally(() => {
+          if (active) setPeopleLoading(false)
+        })
+    }, 180)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [pickerOpen, peopleQuery])
+
+  const visibleConversations = useMemo(() => {
     const needle = term.trim().toLowerCase()
-    if (!needle) return threads
-    return threads.filter((thread) =>
-      [thread.name, thread.headline, ...thread.messages.map((m) => m.body)]
+    if (!needle) return conversations
+    return conversations.filter((conversation) =>
+      [
+        conversation.person?.name,
+        conversation.person?.headline,
+        conversation.lastMessage?.body,
+      ]
         .filter(Boolean)
         .some((field) => String(field).toLowerCase().includes(needle)),
     )
-  }, [threads, term])
+  }, [conversations, term])
 
-  const active = useMemo(
-    () => threads.find((thread) => thread.id === activeId) ?? null,
-    [threads, activeId],
-  )
+  const activeConversation = conversations.find((item) => item.id === activeId)
 
   useEffect(() => {
     const pane = scrollRef.current
     if (pane) pane.scrollTop = pane.scrollHeight
-  }, [activeId, active?.messages?.length])
+  }, [activeId, messages.length])
 
-  function startThread(person) {
-    const existing = threads.find((thread) => thread.personId === person.id)
-    if (existing) {
-      setActiveId(existing.id)
+  async function startConversation(person) {
+    setError('')
+    setMessages([])
+    try {
+      const { conversationId } = await api.openConversation(person.id)
+      setActiveId(conversationId)
+      setActivePerson(person)
       setPickerOpen(false)
-      return
+      const data = await api.conversations()
+      setConversations(data.conversations || [])
+    } catch (err) {
+      setError(err.message)
     }
-    const thread = {
-      id: localId(`t-${person.id}`),
-      personId: person.id,
-      name: person.name,
-      headline: person.headline || '',
-      messages: [],
-    }
-    setThreads((current) => [thread, ...current])
-    setActiveId(thread.id)
-    setPickerOpen(false)
   }
 
-  function send(event) {
+  async function send(event) {
     event.preventDefault()
     const body = draft.trim()
-    if (!body || !active) return
-    const message = {
-      id: localId('m'),
-      from: 'me',
-      body,
-      at: new Date().toISOString(),
+    if (!body || !activeId || sending) return
+
+    setSending(true)
+    setError('')
+    try {
+      const { message } = await api.sendMessage(activeId, body)
+      setMessages((current) => [...current, message])
+      setDraft('')
+      setConversations((current) => {
+        const existing = current.find((item) => item.id === activeId)
+        const updated = existing
+          ? {
+              ...existing,
+              lastMessage: { body: message.body, createdAt: message.createdAt },
+              unreadCount: 0,
+            }
+          : {
+              id: activeId,
+              person: activePerson,
+              lastMessage: { body: message.body, createdAt: message.createdAt },
+              unreadCount: 0,
+            }
+        return [updated, ...current.filter((item) => item.id !== activeId)]
+      })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSending(false)
     }
-    setThreads((current) =>
-      current.map((thread) =>
-        thread.id === active.id
-          ? { ...thread, messages: [...thread.messages, message] }
-          : thread,
-      ),
-    )
-    setDraft('')
   }
 
   return (
@@ -148,9 +258,7 @@ export default function MessengerView({ user, term = '' }) {
             University of Dhaka
           </p>
           <h1>Messages</h1>
-          <p className="page-subtitle">
-            Private conversations with verified mentors.
-          </p>
+          <p className="page-subtitle">Private conversations with campus members.</p>
         </div>
         <button
           type="button"
@@ -161,31 +269,46 @@ export default function MessengerView({ user, term = '' }) {
         </button>
       </section>
 
-      <p className="messenger-preview-note" role="note">
-        Preview only — conversations are saved in this browser. Delivering
-        messages needs a server endpoint that does not exist yet.
-      </p>
+      {error && <p className="inline-error" role="alert">{error}</p>}
 
       {pickerOpen && (
         <div className="messenger-picker">
           <div className="messenger-picker-head">
             <strong>Start a conversation</strong>
-            <button type="button" className="button button--ghost button--sm" onClick={() => setPickerOpen(false)}>
+            <button
+              type="button"
+              className="button button--ghost button--sm"
+              onClick={() => setPickerOpen(false)}
+            >
               Close
             </button>
           </div>
-          {pickerError ? (
-            <p className="inline-error" role="alert">{pickerError}</p>
+          <label className="messenger-picker-search">
+            <span className="sr-only">Search people</span>
+            <input
+              value={peopleQuery}
+              onChange={(event) => setPeopleQuery(event.target.value)}
+              placeholder="Search by name, department, university, or work"
+            />
+          </label>
+          {peopleError ? (
+            <p className="inline-error" role="alert">{peopleError}</p>
+          ) : peopleLoading ? (
+            <p className="messenger-picker-empty">Searching people…</p>
           ) : people.length === 0 ? (
-            <p className="messenger-picker-empty">No verified mentors to message yet.</p>
+            <p className="messenger-picker-empty">No people match this search.</p>
           ) : (
             <div className="messenger-picker-list">
               {people.map((person) => (
-                <button key={person.id} type="button" onClick={() => startThread(person)}>
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => startConversation(person)}
+                >
                   <Avatar name={person.name} size="sm" />
                   <span>
                     <strong>{person.name}</strong>
-                    <small>{person.headline || 'University of Dhaka'}</small>
+                    <small>{person.headline || person.department || person.campus}</small>
                   </span>
                 </button>
               ))}
@@ -194,65 +317,82 @@ export default function MessengerView({ user, term = '' }) {
         </div>
       )}
 
-      {threads.length === 0 ? (
+      {loading ? (
+        <div className="loading-state"><span className="spinner" /> Loading conversations…</div>
+      ) : visibleConversations.length === 0 ? (
         <EmptyState
           icon={SearchX}
-          title="No conversations"
-          message="Choose “New message” to start one with a mentor."
-        />
-      ) : visibleThreads.length === 0 ? (
-        <EmptyState
-          icon={SearchX}
-          title="No matching conversations"
-          message={`Nothing matches “${term.trim()}”.`}
+          title={term.trim() ? 'No matching conversations' : 'No conversations yet'}
+          message={
+            term.trim()
+              ? `Nothing matches “${term.trim()}”.`
+              : 'Open someone’s profile or choose “New message” to start a conversation.'
+          }
         />
       ) : (
         <div className="messenger-shell">
           <aside className="messenger-list" aria-label="Conversations">
-            {visibleThreads.map((thread) => {
-              const last = thread.messages.at(-1)
-              return (
-                <button
-                  key={thread.id}
-                  type="button"
-                  className={thread.id === activeId ? 'is-active' : undefined}
-                  onClick={() => setActiveId(thread.id)}
-                >
-                  <Avatar name={thread.name} size="sm" />
-                  <span className="messenger-list-copy">
-                    <strong>{thread.name}</strong>
-                    <small>{last ? preview(last.body) : 'No messages yet'}</small>
+            {visibleConversations.map((conversation) => (
+              <button
+                key={conversation.id}
+                type="button"
+                className={conversation.id === activeId ? 'is-active' : undefined}
+                onClick={() => {
+                  setActiveId(conversation.id)
+                  setActivePerson(conversation.person)
+                  setMessages([])
+                  setDraft('')
+                }}
+              >
+                <Avatar name={conversation.person.name} size="sm" />
+                <span className="messenger-list-copy">
+                  <strong>{conversation.person.name}</strong>
+                  <small>
+                    {conversation.lastMessage
+                      ? preview(conversation.lastMessage.body)
+                      : 'No messages yet'}
+                  </small>
+                </span>
+                {conversation.unreadCount > 0 && (
+                  <span className="messenger-unread" aria-label={`${conversation.unreadCount} unread messages`}>
+                    {conversation.unreadCount > 9 ? '9+' : conversation.unreadCount}
                   </span>
-                  {last && <time>{timeLabel(last.at)}</time>}
-                </button>
-              )
-            })}
+                )}
+                {conversation.lastMessage && (
+                  <time>{timeLabel(conversation.lastMessage.createdAt)}</time>
+                )}
+              </button>
+            ))}
           </aside>
 
           <section className="messenger-thread" aria-label="Conversation">
-            {active ? (
+            {threadLoading && !activePerson ? (
+              <div className="messenger-placeholder"><p>Loading conversation…</p></div>
+            ) : activeId && activePerson ? (
               <>
                 <header className="messenger-thread-head">
-                  <Avatar name={active.name} size="sm" />
+                  <Avatar name={activePerson.name} size="sm" />
                   <div>
-                    <strong>{active.name}</strong>
-                    <small>{active.headline || 'University of Dhaka'}</small>
+                    <strong>{activePerson.name}</strong>
+                    <small>{activePerson.headline || activePerson.department || 'University of Dhaka'}</small>
                   </div>
                 </header>
 
                 <div className="messenger-messages" ref={scrollRef}>
-                  {active.messages.length === 0 ? (
+                  {threadLoading && messages.length === 0 ? (
+                    <p className="messenger-empty-thread">Loading messages…</p>
+                  ) : messages.length === 0 ? (
                     <p className="messenger-empty-thread">
-                      This is the start of your conversation with {active.name}.
+                      This is the start of your conversation with {activePerson.name}.
                     </p>
                   ) : (
-                    active.messages.map((message) => (
+                    messages.map((message) => (
                       <div
                         key={message.id}
-                        className={`messenger-bubble${message.from === 'me' ? ' is-mine' : ''}`}
+                        className={`messenger-bubble${String(message.senderId) === String(user.id) ? ' is-mine' : ''}`}
                       >
                         <p>{message.body}</p>
-                        <time>{timeLabel(message.at)}</time>
+                        <time>{timeLabel(message.createdAt)}</time>
                       </div>
                     ))
                   )}
@@ -262,14 +402,14 @@ export default function MessengerView({ user, term = '' }) {
                   <input
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
-                    placeholder={`Message ${active.name.split(' ')[0]}…`}
+                    placeholder={`Message ${activePerson.name.split(' ')[0]}…`}
                     aria-label="Message"
                     maxLength={2000}
                   />
                   <button
                     type="submit"
                     className="button button--primary button--sm"
-                    disabled={!draft.trim()}
+                    disabled={!draft.trim() || sending}
                     aria-label="Send message"
                   >
                     <Send size={15} />
@@ -284,6 +424,11 @@ export default function MessengerView({ user, term = '' }) {
             )}
           </section>
         </div>
+      )}
+      {activeConversation && (
+        <span className="sr-only" aria-live="polite">
+          Conversation with {activeConversation.person.name}
+        </span>
       )}
     </div>
   )

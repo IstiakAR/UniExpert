@@ -96,6 +96,7 @@ export const MAIN_NAV = [
   { id: 'help', label: 'Help', icon: HelpCircle },
   { id: 'my-feed', label: 'My Feed', icon: LayoutGrid },
   { id: 'groups', label: 'Groups', icon: Users },
+  { id: 'people', label: 'People', icon: UserRound },
   { id: 'mentorship', label: 'Mentorship', icon: UserRoundCheck, short: 'Mentors' },
   { id: 'messages', label: 'Messages', icon: MessageSquare },
   { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
@@ -103,7 +104,7 @@ export const MAIN_NAV = [
 ]
 
 export const MOBILE_NAV = MAIN_NAV.filter((item) =>
-  ['home', 'mentorship', 'messages', 'bookmarks', 'profile'].includes(item.id),
+  ['home', 'people', 'mentorship', 'messages', 'bookmarks', 'profile'].includes(item.id),
 )
 
 const AVATAR_PAIRS = [

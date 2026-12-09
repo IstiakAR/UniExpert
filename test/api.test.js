@@ -57,7 +57,6 @@ before(async () => {
   })
   baseUrl = `http://127.0.0.1:${server.address().port}`
 })
-
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
   await closeDatabase()

@@ -7,6 +7,7 @@ import GroupsPage from '../components/groups/GroupsPage'
 import HelpView from '../components/dashboard/HelpView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
+import PeopleView from '../components/dashboard/PeopleView'
 import MentorshipView from '../components/dashboard/MentorshipView'
 import MessengerView from '../components/dashboard/MessengerView'
 import MobileNav from '../components/dashboard/MobileNav'
@@ -40,6 +41,7 @@ export default function DashboardPage({
   const [sort, setSort] = useState('new')
   const [openThreadId, setOpenThreadId] = useState(null)
   const [groupToOpen, setGroupToOpen] = useState(null)
+  const [messageTarget, setMessageTarget] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -105,6 +107,7 @@ export default function DashboardPage({
 
   function openView(next) {
     setView(next)
+    if (next !== 'messages') setMessageTarget(null)
     if (next === 'profile') {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#profile`)
     } else if (window.location.hash === '#profile') {
@@ -118,6 +121,11 @@ export default function DashboardPage({
   function openGroup(id) {
     openView('groups')
     setGroupToOpen(id)
+  }
+
+  function messagePerson(person) {
+    setMessageTarget(person)
+    openView('messages')
   }
 
   function openCategory(next) {
@@ -205,8 +213,10 @@ export default function DashboardPage({
     try {
       const data = await api.likePost(id)
       setPosts(data.posts)
+      return data.posts
     } catch (err) {
       setNotice(err.message)
+      return null
     }
   }
 
@@ -290,6 +300,8 @@ export default function DashboardPage({
       ? 'Search categories'
       : view === 'bookmarks'
         ? 'Search saved posts'
+        : view === 'people'
+          ? 'Search by name, department, university, or workplace'
         : view === 'mentorship'
           ? 'Search mentors by name, skill, campus…'
           : view === 'messages'
@@ -365,7 +377,11 @@ export default function DashboardPage({
           {view === 'mentorship' ? (
             <MentorshipView user={profile} term={query} />
           ) : view === 'messages' ? (
-            <MessengerView user={profile} term={query} />
+            <MessengerView
+              user={profile}
+              term={query}
+              initialPerson={messageTarget}
+            />
           ) : loading ? (
             <div className="loading-state">
               <span className="spinner" />
@@ -373,6 +389,12 @@ export default function DashboardPage({
             </div>
           ) : view === 'help' ? (
             <HelpView />
+          ) : view === 'people' ? (
+            <PeopleView
+              {...postActions}
+              query={query}
+              onMessage={messagePerson}
+            />
           ) : view === 'groups' ? (
             <GroupsPage key={groupToOpen ?? 'list'} user={profile} term={query} initialGroupId={groupToOpen} />
           ) : view === 'tag' && activeTagSlug ? (

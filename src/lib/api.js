@@ -85,6 +85,28 @@ export const api = {
   myRoleChangeRequest: () => request('/api/role-change-requests/mine'),
   createRoleChangeRequest: (requestedRole, evidence) =>
     request('/api/role-change-requests', { method: 'POST', body: { requestedRole, evidence } }),
+  people: (q = '', role = 'all') => {
+    const params = new URLSearchParams({ role })
+    if (q.trim()) params.set('q', q.trim())
+    return request(`/api/people?${params.toString()}`)
+  },
+  person: (id) => request(`/api/people/${encodeURIComponent(id)}`),
+  conversations: () => request('/api/messages'),
+  openConversation: (personId) =>
+    request('/api/messages/conversations', {
+      method: 'POST',
+      body: { personId },
+    }),
+  conversation: (id) => request(`/api/messages/conversations/${encodeURIComponent(id)}`),
+  markConversationRead: (id) =>
+    request(`/api/messages/conversations/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    }),
+  sendMessage: (id, body) =>
+    request(`/api/messages/conversations/${encodeURIComponent(id)}/messages`, {
+      method: 'POST',
+      body: { body },
+    }),
   experts: (query = '') =>
     request(`/api/experts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   requests: () => request('/api/requests'),

@@ -27,12 +27,18 @@ function shapePost(row) {
 // Without `groupId` this is the campus feed, which never includes group
 // posts. With it, only that group's posts are returned; callers must check
 // membership first.
-export async function listPosts(viewerId, { groupId = null } = {}) {
+export async function listPosts(viewerId, { groupId = null, authorId = null } = {}) {
   const params = [viewerId ?? -1]
-  let scope = 'posts.group_id IS NULL'
+  const filters = ['posts.deleted_at IS NULL']
   if (groupId) {
     params.push(groupId)
-    scope = 'posts.group_id = $2'
+    filters.push(`posts.group_id = $${params.length}`)
+  } else {
+    filters.push('posts.group_id IS NULL')
+  }
+  if (authorId) {
+    params.push(authorId)
+    filters.push(`posts.author_id = $${params.length}`)
   }
   const { rows } = await query(
     `SELECT posts.*, users.name AS author_name, users.role AS author_role,
@@ -52,12 +58,16 @@ export async function listPosts(viewerId, { groupId = null } = {}) {
             ) AS liked
      FROM posts
      JOIN users ON users.id = posts.author_id
-     WHERE posts.deleted_at IS NULL AND ${scope}
+     WHERE ${filters.join(' AND ')}
      ORDER BY posts.id DESC
      LIMIT 50`,
     params,
   )
   return rows.map(shapePost)
+}
+
+export function listPostsByAuthor(authorId, viewerId) {
+  return listPosts(viewerId, { authorId })
 }
 
 export async function listComments(postId) {

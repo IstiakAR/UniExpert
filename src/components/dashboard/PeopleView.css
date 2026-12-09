@@ -1,0 +1,267 @@
+.people-view {
+  gap: 1rem;
+}
+
+.people-role-tabs {
+  width: 100%;
+}
+
+.people-result-count,
+.people-result-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+}
+
+.people-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: left;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.people-card:hover {
+  transform: translateY(-2px);
+  border-color: #c4b5fd;
+  box-shadow: 0 8px 20px rgba(36, 26, 53, 0.08);
+}
+
+.people-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.people-card-identity {
+  display: grid;
+  gap: 0.14rem;
+  min-width: 0;
+}
+
+.people-card-identity strong {
+  overflow: hidden;
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people-card-identity small,
+.people-card-headline {
+  font-size: 0.73rem;
+  color: var(--muted);
+}
+
+.people-card-headline {
+  display: -webkit-box;
+  overflow: hidden;
+  min-height: 1.1rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.people-card-meta {
+  display: grid;
+  gap: 0.38rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+}
+
+.people-card-meta span {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  overflow: hidden;
+  font-size: 0.71rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.people-card-meta svg {
+  flex: none;
+  margin-top: 0.05rem;
+  color: var(--purple);
+}
+
+.people-card-action {
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  font-size: 0.73rem;
+  font-weight: 750;
+  color: var(--purple);
+}
+
+.people-profile {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.people-back {
+  justify-self: start;
+}
+
+.people-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.people-profile-identity {
+  min-width: 0;
+}
+
+.people-profile-identity h2 {
+  margin: 0.2rem 0;
+  font-size: 1.2rem;
+}
+
+.people-profile-identity p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.people-role-badge {
+  padding: 0.16rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--purple-deep);
+  background: var(--purple-soft);
+}
+
+.people-message {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.people-profile-section {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.people-profile-section h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.people-posts > h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.people-posts > h3 span {
+  display: inline-grid;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  place-items: center;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  color: var(--purple-deep);
+  background: var(--purple-soft);
+}
+
+.people-profile-section > p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.people-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.people-details > div {
+  min-width: 0;
+  padding: 0.65rem;
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.people-details dt {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.22rem;
+  font-size: 0.67rem;
+  font-weight: 750;
+  color: var(--faint);
+}
+
+.people-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.people-history-list {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.people-history-list p {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  border-left: 2px solid var(--purple);
+  border-radius: 0 7px 7px 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+
+@media (max-width: 600px) {
+  .people-profile {
+    padding: 0.75rem;
+  }
+
+  .people-profile-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .people-profile-identity h2 {
+    font-size: 1rem;
+  }
+
+  .people-message {
+    width: 100%;
+    justify-content: center;
+    margin-left: 0;
+  }
+}

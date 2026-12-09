@@ -22,6 +22,18 @@
   background: var(--canvas);
 }
 
+.dash .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .dash button,
 .dash input,
 .dash select,
@@ -2887,6 +2899,16 @@
   font-weight: 800;
 }
 
+.messenger-picker-search input {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--surface-soft);
+  font-size: 0.75rem;
+}
+
 .messenger-picker-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
@@ -3002,6 +3024,20 @@
   flex: none;
   font-size: 0.6rem;
   color: var(--faint);
+}
+
+.messenger-unread {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  color: #fff;
+  background: var(--purple);
 }
 
 .messenger-thread {

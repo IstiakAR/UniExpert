@@ -139,6 +139,10 @@ describe('People directory', () => {
         ],
       },
     })
+    const expert = await createUser({
+      name: 'Mentor Expert',
+      role: 'expert',
+    })
     const pending = await createUser({
       name: 'Pending Person',
       status: 'pending',
@@ -146,6 +150,10 @@ describe('People directory', () => {
     await query(
       'INSERT INTO posts (author_id, body, tag) VALUES ($1, $2, $3)',
       [faculty.id, 'A public post from the faculty profile.', 'Academics'],
+    )
+    await query(
+      'INSERT INTO posts (author_id, body, tag) VALUES ($1, $2, $3)',
+      [expert.id, 'A public post from the expert profile.', 'Career'],
     )
     const { cookie } = await login(viewer)
 
@@ -174,6 +182,12 @@ describe('People directory', () => {
     assert.equal(profile.data.posts.length, 1)
     assert.equal(profile.data.posts[0].author.id, faculty.id)
 
+    const expertProfile = await http('GET', `/api/people/${expert.id}`, { cookie })
+    assert.equal(expertProfile.status, 200)
+    assert.equal(expertProfile.data.person.role, 'expert')
+    assert.equal(expertProfile.data.posts.length, 1)
+    assert.equal(expertProfile.data.posts[0].author.id, expert.id)
+
     const self = await http('GET', `/api/people/${viewer.id}`, { cookie })
     assert.equal(self.status, 404)
   })
@@ -186,6 +200,172 @@ describe('People directory', () => {
     const { cookie } = await login(viewer)
     const invalidRole = await http('GET', '/api/people?role=admin', { cookie })
     assert.equal(invalidRole.status, 400)
+  })
+})
+
+describe('Mentor opt-in', () => {
+  test('verified faculty and alumni can join with availability and leave the directory', async () => {
+    const student = await createUser({ name: 'Mentorship Student' })
+    const faculty = await createUser({
+      name: 'Opt-in Faculty',
+      role: 'faculty',
+    })
+    const alumni = await createUser({
+      name: 'Opt-in Alumni',
+      role: 'alumni',
+    })
+    const { cookie: studentCookie } = await login(student)
+    const { cookie: facultyCookie } = await login(faculty)
+    const { cookie: alumniCookie } = await login(alumni)
+
+    const studentOptIn = await http('PUT', '/api/profile', {
+      cookie: studentCookie,
+      body: {
+        name: student.name,
+        profileData: {
+          mentorship: {
+            enabled: true,
+            days: ['Tuesday'],
+            startTime: '18:00',
+            endTime: '20:00',
+          },
+        },
+      },
+    })
+    assert.equal(studentOptIn.status, 403)
+
+    const missingAvailability = await http('PUT', '/api/profile', {
+      cookie: facultyCookie,
+      body: {
+        name: faculty.name,
+        profileData: {
+          mentorship: {
+            enabled: true,
+            days: ['Funday'],
+            startTime: '18:00',
+            endTime: '20:00',
+          },
+        },
+      },
+    })
+    assert.equal(missingAvailability.status, 400)
+
+    const invalidTimeRange = await http('PUT', '/api/profile', {
+      cookie: facultyCookie,
+      body: {
+        name: faculty.name,
+        profileData: {
+          mentorship: {
+            enabled: true,
+            days: ['Friday'],
+            startTime: '20:00',
+            endTime: '18:00',
+          },
+        },
+      },
+    })
+    assert.equal(invalidTimeRange.status, 400)
+
+    const joined = await http('PUT', '/api/profile', {
+      cookie: facultyCookie,
+      body: {
+        name: faculty.name,
+        profileData: {
+          mentorship: {
+            enabled: true,
+            days: ['Tuesday', 'Friday', 'Tuesday'],
+            startTime: '18:00',
+            endTime: '20:00',
+          },
+        },
+      },
+    })
+    assert.equal(joined.status, 200)
+    assert.deepEqual(joined.data.user.profileData.mentorship, {
+      enabled: true,
+      days: ['Tuesday', 'Friday'],
+      startTime: '18:00',
+      endTime: '20:00',
+    })
+
+    const alumniJoined = await http('PUT', '/api/profile', {
+      cookie: alumniCookie,
+      body: {
+        name: alumni.name,
+        profileData: {
+          mentorship: {
+            enabled: true,
+            days: ['Saturday'],
+            startTime: '10:00',
+            endTime: '12:00',
+          },
+        },
+      },
+    })
+    assert.equal(alumniJoined.status, 200)
+
+    const directory = await http('GET', '/api/experts')
+    const listedFaculty = directory.data.experts.find((expert) => expert.id === faculty.id)
+    const listedAlumni = directory.data.experts.find((expert) => expert.id === alumni.id)
+    assert.ok(listedFaculty)
+    assert.ok(listedAlumni)
+    assert.deepEqual(listedFaculty.profileData.mentorship.days, ['Tuesday', 'Friday'])
+    assert.equal(listedFaculty.profileData.mentorship.startTime, '18:00')
+    assert.equal(listedFaculty.profileData.mentorship.endTime, '20:00')
+    const stats = await http('GET', '/api/stats')
+    assert.equal(stats.data.experts, 2)
+
+    const request = await http('POST', '/api/requests', {
+      cookie: studentCookie,
+      body: {
+        expertId: faculty.id,
+        message: 'Could you help me plan my research project?',
+      },
+    })
+    assert.equal(request.status, 201)
+    const incoming = await http('GET', '/api/requests', { cookie: facultyCookie })
+    assert.equal(incoming.data.incoming.length, 1)
+    const accepted = await http('PATCH', `/api/requests/${request.data.request.id}`, {
+      cookie: facultyCookie,
+      body: { status: 'accepted' },
+    })
+    assert.equal(accepted.status, 200)
+
+    const left = await http('PUT', '/api/profile', {
+      cookie: facultyCookie,
+      body: {
+        name: faculty.name,
+        profileData: {
+          mentorship: {
+            enabled: false,
+            days: [],
+            startTime: '',
+            endTime: '',
+          },
+        },
+      },
+    })
+    assert.equal(left.status, 200)
+    assert.equal(left.data.user.profileData.mentorship, undefined)
+
+    const updatedDirectory = await http('GET', '/api/experts')
+    assert.ok(!updatedDirectory.data.experts.some((expert) => expert.id === faculty.id))
+    assert.ok(updatedDirectory.data.experts.some((expert) => expert.id === alumni.id))
+    const updatedStats = await http('GET', '/api/stats')
+    assert.equal(updatedStats.data.experts, 1)
+    const profile = await http('GET', `/api/people/${faculty.id}`, { cookie: studentCookie })
+    assert.equal(profile.data.person.profileData.mentorship, undefined)
+    const alumniProfile = await http('GET', `/api/people/${alumni.id}`, { cookie: studentCookie })
+    assert.deepEqual(alumniProfile.data.person.profileData.mentorship.days, ['Saturday'])
+
+    const afterLeaving = await http('POST', '/api/requests', {
+      cookie: studentCookie,
+      body: {
+        expertId: faculty.id,
+        message: 'Could you help me plan my research project?',
+      },
+    })
+    assert.equal(afterLeaving.status, 404)
   })
 })
 

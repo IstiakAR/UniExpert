@@ -375,7 +375,12 @@ export default function DashboardPage({
           )}
 
           {view === 'mentorship' ? (
-            <MentorshipView user={profile} term={query} />
+            <MentorshipView
+              postActions={postActions}
+              user={profile}
+              term={query}
+              onMessage={messagePerson}
+            />
           ) : view === 'messages' ? (
             <MessengerView
               user={profile}
@@ -422,6 +427,7 @@ export default function DashboardPage({
               onRequestRoleChange={handleRoleChangeRequest}
               roleChangeRequest={roleChangeRequest}
               onShareProfile={handleShareProfile}
+              onOpenMentorship={() => openView('mentorship')}
               onLinkGoogle={() => window.location.assign('/api/auth/google/start')}
               googleLinked={Boolean(profile.googleLinked)}
               onCreate={handleCreatePost}

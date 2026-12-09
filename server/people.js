@@ -3,6 +3,7 @@ import { listPostsByAuthor } from './posts/queries.js'
 import { asString, parseId } from './validation.js'
 
 export const PEOPLE_ROLES = ['student', 'faculty', 'alumni']
+const PUBLIC_PROFILE_ROLES = [...PEOPLE_ROLES, 'expert']
 
 const PROFILE_RECORDS = [
   ['previousWork', ['organization', 'position', 'duration', 'workLocation']],
@@ -95,7 +96,7 @@ export function registerPeopleRoutes(app, { route, requireAuth, publicUser }) {
       `SELECT *
        FROM users
        WHERE id = $1 AND status = 'verified' AND role = ANY($2::text[])`,
-      [personId, PEOPLE_ROLES],
+      [personId, PUBLIC_PROFILE_ROLES],
     )
     if (!rows[0] || Number(rows[0].id) === Number(req.user.id)) {
       return res.status(404).json({ error: 'That person could not be found.' })

@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   BadgeCheck,
   BriefcaseBusiness,
+  CalendarDays,
   Camera,
+  Clock,
   Copy,
   Eye,
   EyeOff,
@@ -18,12 +20,17 @@ import {
   Share2,
   Trash2,
   ThumbsUp,
+  UserRoundCheck,
 } from 'lucide-react'
 import Avatar from './Avatar'
 import Composer from './Composer'
 import EmptyState from './EmptyState'
 import PostCard from './PostCard'
-import { sortPosts } from './shared'
+import {
+  formatMentorshipTimeRange,
+  parseMentorshipTimeRange,
+  sortPosts,
+} from './shared'
 
 const ROLE_LABELS = { student: 'Student', alumni: 'Alumni', faculty: 'Faculty' }
 
@@ -94,6 +101,16 @@ const SKILL_FIELDS = [
   ['toolsTechnologies', 'Tools & technologies'],
   ['softSkills', 'Soft skills'],
   ['researchSkills', 'Research skills'],
+]
+
+const MENTOR_DAYS = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
 ]
 
 function RecordEditor({ title, records = [], fields, onChange }) {
@@ -251,6 +268,7 @@ export default function ProfileView({
   onShareProfile,
   onLinkGoogle,
   googleLinked = false,
+  onOpenMentorship,
   onCreate,
   onEditPost,
   onDeletePost,
@@ -269,8 +287,12 @@ export default function ProfileView({
   const [evidenceFile, setEvidenceFile] = useState(null)
   const [roleRequestBusy, setRoleRequestBusy] = useState(false)
   const [roleRequestError, setRoleRequestError] = useState('')
+  const [mentorshipActionBusy, setMentorshipActionBusy] = useState(false)
+  const [mentorshipActionError, setMentorshipActionError] = useState('')
   const profilePhotoRef = useRef(null)
   const coverPhotoRef = useRef(null)
+  const mentorEditorRef = useRef(null)
+  const scrollToMentorEditor = useRef(false)
   const [form, setForm] = useState(() => ({
     role: user.role,
     name: user.name || '',
@@ -304,6 +326,22 @@ export default function ProfileView({
       ? sortPosts(matchingPosts.filter((post) => bookmarkedIds.includes(post.id)), 'new')
       : mine
   const profileData = user.profileData || {}
+  const canJoinAsMentor =
+    ['alumni', 'faculty'].includes(user.role) && user.status === 'verified'
+  const savedMentorship = form.profileData.mentorship || {}
+  const parsedMentorshipTime = parseMentorshipTimeRange(savedMentorship)
+  const mentorshipSettings = {
+    enabled: savedMentorship.enabled === true,
+    days: Array.isArray(savedMentorship.days) ? savedMentorship.days : [],
+    ...parsedMentorshipTime,
+    legacyFreeTime: savedMentorship.freeTime &&
+      !(parsedMentorshipTime.startTime && parsedMentorshipTime.endTime)
+      ? savedMentorship.freeTime
+      : '',
+  }
+  const profileMentorshipDays = Array.isArray(profileData.mentorship?.days)
+    ? profileData.mentorship.days
+    : []
   const roleLabel = ROLE_LABELS[user.role] || 'Community Member'
   const completionItems = [
     Boolean(user.about),
@@ -317,6 +355,12 @@ export default function ProfileView({
     Boolean(Object.values(user.profileData || {}).some((value) => Array.isArray(value) && value.length)),
   ]
   const completion = Math.round(completionItems.filter(Boolean).length / completionItems.length * 100)
+
+  useEffect(() => {
+    if (!editing || !scrollToMentorEditor.current) return
+    scrollToMentorEditor.current = false
+    mentorEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [editing])
 
   function updateField(event) {
     setForm((current) => ({
@@ -343,9 +387,33 @@ export default function ProfileView({
 
   async function saveProfile(event) {
     event.preventDefault()
+    if (
+      canJoinAsMentor &&
+      mentorshipSettings.enabled &&
+      (
+        !mentorshipSettings.days.length ||
+        !mentorshipSettings.startTime ||
+        !mentorshipSettings.endTime ||
+        mentorshipSettings.startTime >= mentorshipSettings.endTime
+      )
+    ) {
+      setSaveError('Choose at least one available day and a valid start and end time.')
+      return
+    }
     setSaving(true)
     setSaveError('')
     try {
+      const profileData = { ...form.profileData }
+      if (canJoinAsMentor && mentorshipSettings.enabled) {
+        profileData.mentorship = {
+          ...profileData.mentorship,
+          enabled: true,
+          days: mentorshipSettings.days,
+          startTime: mentorshipSettings.startTime,
+          endTime: mentorshipSettings.endTime,
+        }
+        delete profileData.mentorship.freeTime
+      }
       await onSaveProfile({
         name: form.name,
         headline: form.headline,
@@ -354,7 +422,7 @@ export default function ProfileView({
         studyYear: form.studyYear,
         location: form.location,
         interests: form.interests,
-        profileData: form.profileData,
+        profileData,
       })
       setEditing(false)
     } catch (error) {
@@ -389,6 +457,85 @@ export default function ProfileView({
       ...current,
       profileData: { ...current.profileData, [key]: value },
     }))
+  }
+
+  function updateMentorship(key, value) {
+    setForm((current) => ({
+      ...current,
+      profileData: {
+        ...current.profileData,
+        mentorship: {
+          ...(current.profileData.mentorship || {
+            enabled: false,
+            days: [],
+            startTime: '',
+            endTime: '',
+          }),
+          [key]: value,
+        },
+      },
+    }))
+  }
+
+  function toggleMentorDay(day) {
+    setForm((current) => {
+      const mentorship = current.profileData.mentorship || {
+        enabled: false,
+        days: [],
+        startTime: '',
+        endTime: '',
+      }
+      const currentDays = Array.isArray(mentorship.days) ? mentorship.days : []
+      const days = currentDays.includes(day)
+        ? currentDays.filter((item) => item !== day)
+        : [...currentDays, day]
+      return {
+        ...current,
+        profileData: {
+          ...current.profileData,
+          mentorship: { ...mentorship, days },
+        },
+      }
+    })
+  }
+
+  function openMentorEditor(join = false) {
+    setMentorshipActionError('')
+    if (join) updateMentorship('enabled', true)
+    scrollToMentorEditor.current = true
+    setEditing(true)
+  }
+
+  async function leaveMentorship() {
+    if (mentorshipActionBusy) return
+    setMentorshipActionBusy(true)
+    setMentorshipActionError('')
+    try {
+      await onSaveProfile({
+        name: user.name,
+        headline: user.headline || '',
+        about: user.about || '',
+        department: user.department || '',
+        studyYear: user.studyYear || '',
+        location: user.location || '',
+        interests: user.interests || [],
+        profileData: {
+          ...profileData,
+          mentorship: { enabled: false, days: [], startTime: '', endTime: '' },
+        },
+      })
+      setForm((current) => ({
+        ...current,
+        profileData: {
+          ...current.profileData,
+          mentorship: { enabled: false, days: [], startTime: '', endTime: '' },
+        },
+      }))
+    } catch (error) {
+      setMentorshipActionError(error.message || 'Could not leave the mentor directory.')
+    } finally {
+      setMentorshipActionBusy(false)
+    }
   }
 
   function toggleInterest(interest) {
@@ -684,6 +831,85 @@ export default function ProfileView({
               onChange={(records) => updateProfileData(section.key, records)}
             />
           ))}
+          {canJoinAsMentor && (
+            <section
+              className="profile-edit-subsection mentor-opt-in-editor"
+              ref={mentorEditorRef}
+            >
+              <div className="mentor-opt-in-heading">
+                <div>
+                  <h3><UserRoundCheck size={16} /> Mentorship availability</h3>
+                  <p>Choose whether you want to receive mentorship requests.</p>
+                </div>
+                <span className={mentorshipSettings.enabled ? 'is-joined' : undefined}>
+                  {mentorshipSettings.enabled ? 'Joined' : 'Optional'}
+                </span>
+              </div>
+              <label className="mentor-opt-in-toggle">
+                <input
+                  type="checkbox"
+                  checked={Boolean(mentorshipSettings.enabled)}
+                  onChange={(event) => updateMentorship('enabled', event.target.checked)}
+                />
+                <span className="mentor-opt-in-copy">
+                  <strong>Join as a mentor</strong>
+                  <small>Students can see your availability and send mentorship requests.</small>
+                </span>
+                <span className="mentor-switch" aria-hidden="true" />
+              </label>
+              {mentorshipSettings.enabled && (
+                <>
+                  <fieldset className="mentor-day-picker">
+                    <legend>Days you are available</legend>
+                    <div className="mentor-day-options">
+                      {MENTOR_DAYS.map((day) => (
+                        <label key={day} className={mentorshipSettings.days.includes(day) ? 'is-selected' : undefined}>
+                          <input
+                            type="checkbox"
+                            checked={mentorshipSettings.days.includes(day)}
+                            onChange={() => toggleMentorDay(day)}
+                          />
+                          {day}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  {mentorshipSettings.legacyFreeTime && (
+                    <p className="profile-field-hint">
+                      Saved availability: {mentorshipSettings.legacyFreeTime}. Choose a start and end time to update it.
+                    </p>
+                  )}
+                  <div className="mentor-time-fields">
+                    <label>
+                      From
+                      <input
+                        type="time"
+                        step="900"
+                        value={mentorshipSettings.startTime}
+                        max={mentorshipSettings.endTime || undefined}
+                        onChange={(event) => updateMentorship('startTime', event.target.value)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Until
+                      <input
+                        type="time"
+                        step="900"
+                        value={mentorshipSettings.endTime}
+                        min={mentorshipSettings.startTime || undefined}
+                        onChange={(event) => updateMentorship('endTime', event.target.value)}
+                        required
+                      />
+                    </label>
+                  </div>
+                  <p className="profile-field-hint">
+                    Select a time range. Your available days and hours will appear on your profile and in the mentorship directory.
+                  </p>
+                </>
+              )}
+            </section>
+          )}
           <section className="profile-edit-subsection">
             <div className="profile-section-head"><h3>Interests</h3><span>{form.interests.length} selected</span></div>
             <label className="profile-interest-search"><Search size={15} /><input type="search" value={interestSearch} onChange={(event) => setInterestSearch(event.target.value)} placeholder="Search interests" aria-label="Search interests" /></label>
@@ -784,6 +1010,29 @@ export default function ProfileView({
               {!ROLE_FIELDS[user.role]?.some(([key]) => profileData[key]) && <p className="profile-field-hint">Add current {user.role === 'student' ? 'study' : user.role === 'alumni' ? 'work' : 'academic'} information to complete your profile.</p>}
             </div>
           </section>
+          {user.status === 'verified' && profileData.mentorship?.enabled && (
+            <section className="profile-section profile-mentorship-summary">
+              <div className="profile-section-head">
+                <h2><UserRoundCheck size={16} /> Mentorship</h2>
+                {onOpenMentorship && (
+                  <button type="button" className="profile-link-button" onClick={onOpenMentorship}>
+                    Open mentorship →
+                  </button>
+                )}
+              </div>
+              <p>You are listed as a mentor. Your availability is visible on your profile.</p>
+              <dl className="profile-mentor-availability">
+                <div>
+                  <dt><CalendarDays size={14} /> Available days</dt>
+                  <dd>{profileMentorshipDays.join(', ')}</dd>
+                </div>
+                <div>
+                  <dt><Clock size={14} /> Free time</dt>
+                  <dd>{formatMentorshipTimeRange(profileData.mentorship)}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
           {HISTORY_SECTIONS[user.role]?.map((section) => (
             <HistoryList key={section.key} section={section} records={profileData[section.key] || []} expanded={Boolean(historyOpen[section.key])} onToggle={() => setHistoryOpen((current) => ({ ...current, [section.key]: !current[section.key] }))} />
           ))}
@@ -879,6 +1128,62 @@ export default function ProfileView({
               {!SKILL_FIELDS.some(([key]) => profileData[key]) && <p className="profile-field-hint">Add your skills and areas of expertise.</p>}
             </div>
           </section>
+          {canJoinAsMentor && (
+            <section className="profile-section profile-mentorship-controls">
+              <div className="profile-section-head">
+                <h2><UserRoundCheck size={16} /> Mentorship</h2>
+                {profileData.mentorship?.enabled && (
+                  <span className="profile-mentor-status">Joined</span>
+                )}
+              </div>
+              {profileData.mentorship?.enabled ? (
+                <>
+                  <p>Your profile is listed in the mentorship directory.</p>
+                  <dl className="profile-mentor-availability">
+                    <div>
+                      <dt><CalendarDays size={14} /> Available days</dt>
+                      <dd>{profileMentorshipDays.join(', ')}</dd>
+                    </div>
+                    <div>
+                      <dt><Clock size={14} /> Free time</dt>
+                      <dd>{formatMentorshipTimeRange(profileData.mentorship)}</dd>
+                    </div>
+                  </dl>
+                  <div className="profile-mentorship-actions">
+                    <button
+                      type="button"
+                      className="profile-link-button"
+                      onClick={() => openMentorEditor()}
+                    >
+                      Edit availability
+                    </button>
+                    <button
+                      type="button"
+                      className="profile-link-button is-danger"
+                      disabled={mentorshipActionBusy}
+                      onClick={leaveMentorship}
+                    >
+                      {mentorshipActionBusy ? 'Leaving…' : 'Leave as mentor'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>Share your availability and help students as a mentor.</p>
+                  <button
+                    type="button"
+                    className="button button--primary button--sm profile-mentorship-join"
+                    onClick={() => openMentorEditor(true)}
+                  >
+                    <UserRoundCheck size={14} /> Join as a mentor
+                  </button>
+                </>
+              )}
+              {mentorshipActionError && (
+                <p className="inline-error" role="alert">{mentorshipActionError}</p>
+              )}
+            </section>
+          )}
         </aside>
       </div>
       </>}

@@ -60,6 +60,10 @@ const PROFILE_STRING_FIELDS = new Set([
 const PROFILE_BOOLEAN_FIELDS = new Set([
   'emailVisible', 'phoneVisible', 'dateOfBirthVisible', 'registrationNumberVisible',
 ])
+const MENTORSHIP_DAYS = new Set([
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+])
+const MENTORSHIP_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 const PROFILE_RECORD_FIELDS = {
   educationHistory: ['institution', 'degree', 'group', 'passingYear', 'result'],
   experienceHistory: ['organization', 'position', 'duration', 'details'],
@@ -77,6 +81,23 @@ function cleanProfileData(value) {
       result[key] = item.trim().slice(0, 1000)
     } else if (PROFILE_BOOLEAN_FIELDS.has(key) && typeof item === 'boolean') {
       result[key] = item
+    } else if (key === 'mentorship' && item && typeof item === 'object' && !Array.isArray(item)) {
+      const mentorship = {
+        enabled: item.enabled === true,
+        days: Array.isArray(item.days)
+          ? [...new Set(item.days.filter((day) => MENTORSHIP_DAYS.has(day)))].slice(0, 7)
+          : [],
+        startTime: typeof item.startTime === 'string' && MENTORSHIP_TIME_RE.test(item.startTime)
+          ? item.startTime
+          : '',
+        endTime: typeof item.endTime === 'string' && MENTORSHIP_TIME_RE.test(item.endTime)
+          ? item.endTime
+          : '',
+      }
+      if (typeof item.freeTime === 'string' && item.freeTime.trim()) {
+        mentorship.freeTime = item.freeTime.trim().slice(0, 160)
+      }
+      result.mentorship = mentorship
     } else if (key === 'profilePhoto' || key === 'coverPhoto') {
       if (
         typeof item === 'string' &&
@@ -100,6 +121,13 @@ function cleanProfileData(value) {
 
 function profileDataForPublic(row) {
   const data = cleanProfileData(row.profile_data)
+  if (
+    row.status !== 'verified' ||
+    !['alumni', 'faculty'].includes(row.role) ||
+    !data.mentorship?.enabled
+  ) {
+    delete data.mentorship
+  }
   if (!data.emailVisible) delete data.email
   if (!data.phoneVisible) delete data.phone
   if (!data.dateOfBirthVisible) delete data.dateOfBirth
@@ -710,6 +738,26 @@ export function createApp() {
     if (role !== req.user.role) {
       return fail(res, 409, 'Role changes need an appointment letter and admin approval. Submit a role change request instead.')
     }
+    if (profileData.mentorship?.enabled) {
+      if (!['alumni', 'faculty'].includes(role) || req.user.status !== 'verified') {
+        return fail(res, 403, 'Only verified alumni and faculty can join as mentors.')
+      }
+      const { startTime, endTime, freeTime } = profileData.mentorship
+      const validRange =
+        MENTORSHIP_TIME_RE.test(startTime) &&
+        MENTORSHIP_TIME_RE.test(endTime) &&
+        startTime < endTime
+      const hasTimeFields = Boolean(startTime || endTime)
+      if (
+        !profileData.mentorship.days.length ||
+        (hasTimeFields ? !validRange : !freeTime)
+      ) {
+        return fail(res, 400, 'Choose at least one available day and a valid time range.')
+      }
+      if (validRange) delete profileData.mentorship.freeTime
+    } else {
+      delete profileData.mentorship
+    }
     if (JSON.stringify(profileData).length > 45000) {
       return fail(res, 400, 'Your profile details are too large to save.')
     }
@@ -762,7 +810,14 @@ export function createApp() {
   app.get('/api/stats', route(async (_req, res) => {
     const { rows } = await query(`
       SELECT
-        COUNT(*) FILTER (WHERE role = 'expert' AND status = 'verified') AS experts,
+        COUNT(*) FILTER (
+          WHERE status = 'verified' AND (
+            role = 'expert' OR (
+              role IN ('alumni', 'faculty')
+              AND profile_data->'mentorship'->>'enabled' = 'true'
+            )
+          )
+        ) AS experts,
         COUNT(*) FILTER (WHERE role = 'student') AS students,
         COUNT(*) FILTER (WHERE status = 'pending') AS pending,
         COUNT(DISTINCT campus) AS campuses,
@@ -787,7 +842,14 @@ export function createApp() {
     const q = asString(req.query.q).trim().toLowerCase().slice(0, 100)
     const { rows } = await query(
       `SELECT * FROM users
-       WHERE role = 'expert' AND status = 'verified'
+       WHERE status = 'verified'
+         AND (
+           role = 'expert'
+           OR (
+             role IN ('alumni', 'faculty')
+             AND profile_data->'mentorship'->>'enabled' = 'true'
+           )
+         )
        ORDER BY name`,
     )
 
@@ -1019,7 +1081,15 @@ export function createApp() {
     }
 
     const expertResult = await query(
-      "SELECT * FROM users WHERE id = $1 AND role = 'expert'",
+      `SELECT * FROM users
+       WHERE id = $1 AND status = 'verified'
+         AND (
+           role = 'expert'
+           OR (
+             role IN ('alumni', 'faculty')
+             AND profile_data->'mentorship'->>'enabled' = 'true'
+           )
+         )`,
       [expertId],
     )
     const expert = expertResult.rows[0]

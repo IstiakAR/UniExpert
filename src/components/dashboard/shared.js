@@ -91,6 +91,59 @@ export const CATEGORIES = [
 
 export const DOMAIN_OPTIONS = CATEGORIES.filter((c) => c.id !== 'all')
 
+const TIME_VALUE_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+
+function to24Hour(hour, minute, meridiem) {
+  let hours = Number(hour) % 12
+  if (meridiem.toUpperCase() === 'PM') hours += 12
+  return `${String(hours).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+export function parseMentorshipTimeRange(mentorship = {}) {
+  const { startTime, endTime } = mentorship
+  const savedStart = TIME_VALUE_RE.test(startTime || '') ? startTime : ''
+  const savedEnd = TIME_VALUE_RE.test(endTime || '') ? endTime : ''
+  if (savedStart || savedEnd) {
+    return { startTime: savedStart, endTime: savedEnd }
+  }
+
+  const value = typeof mentorship.freeTime === 'string' ? mentorship.freeTime.trim() : ''
+  const legacy24Hour = /^([01]\d|2[0-3]):([0-5]\d)\s*[-–—]\s*([01]\d|2[0-3]):([0-5]\d)$/.exec(value)
+  if (legacy24Hour) {
+    const parsedStart = `${legacy24Hour[1]}:${legacy24Hour[2]}`
+    const parsedEnd = `${legacy24Hour[3]}:${legacy24Hour[4]}`
+    if (parsedStart < parsedEnd) return { startTime: parsedStart, endTime: parsedEnd }
+  }
+
+  const legacy12Hour = /^(\d{1,2})(?::([0-5]\d))?\s*(AM|PM)\s*[-–—]\s*(\d{1,2})(?::([0-5]\d))?\s*(AM|PM)$/i.exec(value)
+  if (legacy12Hour) {
+    const startHour = Number(legacy12Hour[1])
+    const endHour = Number(legacy12Hour[4])
+    if (startHour < 1 || startHour > 12 || endHour < 1 || endHour > 12) {
+      return { startTime: '', endTime: '' }
+    }
+    const parsedStart = to24Hour(startHour, legacy12Hour[2] || '00', legacy12Hour[3])
+    const parsedEnd = to24Hour(endHour, legacy12Hour[5] || '00', legacy12Hour[6])
+    if (parsedStart < parsedEnd) return { startTime: parsedStart, endTime: parsedEnd }
+  }
+
+  return { startTime: '', endTime: '' }
+}
+
+function formatClockTime(value) {
+  const [hours, minutes] = value.split(':').map(Number)
+  const period = hours >= 12 ? 'PM' : 'AM'
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${period}`
+}
+
+export function formatMentorshipTimeRange(mentorship = {}) {
+  const range = parseMentorshipTimeRange(mentorship)
+  if (range.startTime && range.endTime && range.startTime < range.endTime) {
+    return `${formatClockTime(range.startTime)} – ${formatClockTime(range.endTime)}`
+  }
+  return typeof mentorship.freeTime === 'string' ? mentorship.freeTime : ''
+}
+
 export const MAIN_NAV = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'help', label: 'Help', icon: HelpCircle },

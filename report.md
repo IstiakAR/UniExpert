@@ -101,7 +101,7 @@ Google sign-in প্রকৃত OAuth/OIDC flow ব্যবহার কর�
 
 ### মেন্টরশিপ
 
-সদস্যরা mentor/expert খুঁজে mentorship request পাঠাতে পারেন। Mentor incoming request গ্রহণ বা প্রত্যাখ্যান করতে পারেন। এই ফিচার `/api/experts` ও `/api/requests`-এর মাধ্যমে চলে; ফ্রন্টএন্ড অংশ [src/components/dashboard/MentorshipView.jsx](src/components/dashboard/MentorshipView.jsx)-এ।
+সদস্যরা mentor/expert খুঁজে mentorship request পাঠাতে পারেন। Mentor incoming request গ্রহণ বা প্রত্যাখ্যান করতে পারেন। যাচাইকৃত Faculty ও Alumni-রা Edit profile থেকে mentor হিসেবে যোগ দিতে বা ছেড়ে যেতে পারেন; যোগ দেওয়ার সময় উপলভ্য দিন ও start/end time picker দিয়ে সময়সীমা নির্বাচন করতে হয়। যোগ দিলে সময়সূচি People profile এবং mentorship directory-তে দেখা যায়। Mentor card-এ নামের নিচে role ও department এবং আলাদাভাবে বর্তমান পদ/কর্মস্থল ও কয়েকটি দক্ষতা দেখা যায়; একই সার্চ দিয়ে পদ, দক্ষতা, নাম, বিভাগ ও বিশ্ববিদ্যালয়ের ভিত্তিতে mentor খোঁজা যায়। কার্ডের View profile অপশনে একই Mentorship page-এর মধ্যে profile dialog খোলে, যেখানে profile details ও posts দেখা যায়; verified expert profile-ও অন্তর্ভুক্ত। এই ফিচার `/api/experts`, `/api/requests` ও profile API-এর মাধ্যমে চলে; ফ্রন্টএন্ড অংশ [src/components/dashboard/MentorshipView.jsx](src/components/dashboard/MentorshipView.jsx)-এ।
 
 ### Help / প্রশ্নোত্তর
 
@@ -110,6 +110,7 @@ Google sign-in প্রকৃত OAuth/OIDC flow ব্যবহার কর�
 ### প্রোফাইল, নোটিফিকেশন ও রিপোর্ট
 
 - নিজের profile তথ্য সম্পাদনা এবং profile link share করা যায়।
+- যাচাইকৃত Faculty ও Alumni profile edit থেকে mentor availability যোগ/পরিবর্তন বা mentorship directory থেকে opt out করতে পারেন।
 - role পরিবর্তনের আবেদন ও তার অবস্থা দেখা যায়।
 - group invite ও অন্যান্য activity notification হিসেবে পাওয়া যায়।
 - পোস্ট বা কনটেন্ট রিপোর্ট করা যায়।

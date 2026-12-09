@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   BriefcaseBusiness,
+  CalendarDays,
+  Clock,
   GraduationCap,
   MapPin,
   MessageSquare,
@@ -12,6 +14,7 @@ import Avatar from './Avatar'
 import EmptyState from './EmptyState'
 import './PeopleView.css'
 import PostCard from './PostCard'
+import { formatMentorshipTimeRange } from './shared'
 
 const ROLES = [
   { value: 'student', label: 'Student' },
@@ -23,6 +26,7 @@ const ROLE_LABELS = {
   student: 'Student',
   faculty: 'Faculty',
   alumni: 'Alumni',
+  expert: 'Expert',
 }
 
 function profileDetails(person) {
@@ -76,18 +80,22 @@ export default function PeopleView({
   onOpenTag,
   onReport,
   onOpenThreadChange,
+  initialPersonId = null,
+  profileOnly = false,
+  onClose,
 }) {
   const [role, setRole] = useState('student')
   const [people, setPeople] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [selectedId, setSelectedId] = useState(null)
+  const [selectedId, setSelectedId] = useState(initialPersonId)
   const [person, setPerson] = useState(null)
   const [personPosts, setPersonPosts] = useState([])
-  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileLoading, setProfileLoading] = useState(Boolean(initialPersonId))
   const [profileError, setProfileError] = useState('')
 
   useEffect(() => {
+    if (profileOnly) return undefined
     let active = true
     const timer = window.setTimeout(() => {
       setLoading(true)
@@ -108,7 +116,7 @@ export default function PeopleView({
       active = false
       window.clearTimeout(timer)
     }
-  }, [query, role])
+  }, [profileOnly, query, role])
 
   useEffect(() => {
     if (!selectedId) {
@@ -185,45 +193,49 @@ export default function PeopleView({
 
   return (
     <div className="content-column people-view">
-      <section className="page-head">
-        <div>
-          <p className="page-eyebrow">
-            <span className="eyebrow-dot" />
-            University of Dhaka
-          </p>
-          <h1>People</h1>
-          <p className="page-subtitle">
-            Find students, faculty, and alumni by name, department, university, or work experience.
-          </p>
-        </div>
-      </section>
+      {!profileOnly && (
+        <section className="page-head">
+          <div>
+            <p className="page-eyebrow">
+              <span className="eyebrow-dot" />
+              University of Dhaka
+            </p>
+            <h1>People</h1>
+            <p className="page-subtitle">
+              Find students, faculty, and alumni by name, department, university, or work experience.
+            </p>
+          </div>
+        </section>
+      )}
 
-      <div className="mentor-tabs people-role-tabs" role="tablist" aria-label="People by role">
-        {ROLES.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="tab"
-            aria-selected={role === option.value}
-            className={role === option.value ? 'is-active' : undefined}
-            onClick={() => {
-              closeProfile()
-              setRole(option.value)
-            }}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+      {!profileOnly && (
+        <div className="mentor-tabs people-role-tabs" role="tablist" aria-label="People by role">
+          {ROLES.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="tab"
+              aria-selected={role === option.value}
+              className={role === option.value ? 'is-active' : undefined}
+              onClick={() => {
+                closeProfile()
+                setRole(option.value)
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {selectedId ? (
         <section className="people-profile">
           <button
             type="button"
             className="button button--ghost button--sm people-back"
-            onClick={closeProfile}
+            onClick={profileOnly ? onClose : closeProfile}
           >
-            <ArrowLeft size={15} /> Back to people
+            <ArrowLeft size={15} /> {profileOnly ? 'Back to mentorship' : 'Back to people'}
           </button>
 
           {profileLoading ? (
@@ -271,6 +283,23 @@ export default function PeopleView({
                         <dd>{person.location}</dd>
                       </div>
                     )}
+                  </dl>
+                </section>
+              )}
+
+              {person.profileData?.mentorship?.enabled && (
+                <section className="people-profile-section people-mentorship">
+                  <h3>Mentorship</h3>
+                  <p>{person.name} is available as a mentor.</p>
+                  <dl className="people-details">
+                    <div>
+                      <dt><CalendarDays size={13} /> Available days</dt>
+                      <dd>{person.profileData.mentorship.days.join(', ')}</dd>
+                    </div>
+                    <div>
+                      <dt><Clock size={13} /> Free time</dt>
+                      <dd>{formatMentorshipTimeRange(person.profileData.mentorship)}</dd>
+                    </div>
                   </dl>
                 </section>
               )}

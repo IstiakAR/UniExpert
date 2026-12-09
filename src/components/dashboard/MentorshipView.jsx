@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
+  CalendarDays,
   Check,
   Clock,
   Inbox,
@@ -13,11 +14,22 @@ import {
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import EmptyState from './EmptyState'
+import PeopleView from './PeopleView'
+import { formatMentorshipTimeRange } from './shared'
 
 const TABS = [
   { id: 'mentors', label: 'Find a mentor' },
   { id: 'incoming', label: 'Incoming' },
   { id: 'outgoing', label: 'My requests' },
+]
+
+const MENTOR_SKILL_FIELDS = [
+  'technicalSkills',
+  'programmingLanguages',
+  'toolsTechnologies',
+  'softSkills',
+  'researchSkills',
+  'researchAreas',
 ]
 
 const STATUS_TONE = {
@@ -32,6 +44,43 @@ function statusLabel(status) {
   return 'Waiting'
 }
 
+function getMentorPosition(mentor) {
+  const profileData = mentor.profileData || {}
+  const position = profileData.currentDesignation || profileData.designation || mentor.headline
+  const organization = profileData.currentOrganization || profileData.currentUniversity
+  const details = [position, organization].filter(Boolean)
+  return [...new Set(details)].join(' · ')
+}
+
+function getMentorDepartment(mentor) {
+  const department = mentor.department || mentor.profileData?.facultyDepartment
+  const role = {
+    faculty: 'Faculty',
+    alumni: 'Alumni',
+    expert: 'Expert',
+  }[mentor.role] || mentor.role
+  const departmentLabel = department
+    ? department.toLowerCase().startsWith('department of ')
+      ? department
+      : `Department of ${department}`
+    : 'Department not added'
+  return `${role}, ${departmentLabel}`
+}
+
+function getMentorSkills(mentor) {
+  const profileData = mentor.profileData || {}
+  const values = [
+    mentor.expertise,
+    ...MENTOR_SKILL_FIELDS.map((field) => profileData[field]),
+  ]
+  const skills = values.flatMap((value) =>
+    Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [],
+  )
+    .map((skill) => typeof skill === 'string' ? skill.trim() : '')
+    .filter(Boolean)
+  return [...new Map(skills.map((skill) => [skill.toLowerCase(), skill])).values()]
+}
+
 function PersonRow({ name, campus, headline }) {
   return (
     <div className="mentor-person">
@@ -44,12 +93,13 @@ function PersonRow({ name, campus, headline }) {
   )
 }
 
-export default function MentorshipView({ user, term }) {
+export default function MentorshipView({ user, term, onMessage, postActions }) {
   const [tab, setTab] = useState('mentors')
   const [mentors, setMentors] = useState([])
   const [requests, setRequests] = useState({ incoming: [], outgoing: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [profileId, setProfileId] = useState(null)
 
   // Compose panel state
   const [target, setTarget] = useState(null)
@@ -58,11 +108,26 @@ export default function MentorshipView({ user, term }) {
   const [formError, setFormError] = useState('')
   const [busyRequest, setBusyRequest] = useState(null)
 
-  const isMentor = user.role === 'expert'
-  // Only verified mentors receive requests, so students never see that tab.
-  const tabs = isMentor ? TABS : TABS.filter((item) => item.id !== 'incoming')
+  const isMentor =
+    user.role === 'expert' || user.profileData?.mentorship?.enabled === true
+  const canManageIncoming = isMentor || requests.incoming.length > 0
+  const tabs = canManageIncoming ? TABS : TABS.filter((item) => item.id !== 'incoming')
   // A role can change while the page is open (profile save); fall back safely.
   const activeTab = tabs.some((item) => item.id === tab) ? tab : 'mentors'
+
+  useEffect(() => {
+    if (profileId === null) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setProfileId(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [profileId])
 
   useEffect(() => {
     let alive = true
@@ -102,7 +167,20 @@ export default function MentorshipView({ user, term }) {
       .filter((mentor) => mentor.id !== user.id)
       .filter((mentor) => {
         if (!needle) return true
-        return [mentor.name, mentor.headline, mentor.expertise, mentor.campus]
+        const profileData = mentor.profileData || {}
+        return [
+          mentor.name,
+          getMentorPosition(mentor),
+          mentor.expertise,
+          mentor.campus,
+          mentor.department,
+          profileData.currentDesignation,
+          profileData.designation,
+          profileData.currentOrganization,
+          profileData.currentUniversity,
+          profileData.facultyDepartment,
+          ...getMentorSkills(mentor),
+        ]
           .filter(Boolean)
           .some((field) => field.toLowerCase().includes(needle))
       })
@@ -265,7 +343,7 @@ export default function MentorshipView({ user, term }) {
             message={
               term.trim()
                 ? `Nothing matches “${term.trim()}”.`
-                : 'Verified mentors will appear here once an admin approves them.'
+                : 'Verified experts and available alumni or faculty mentors will appear here.'
             }
           />
         ) : (
@@ -274,43 +352,77 @@ export default function MentorshipView({ user, term }) {
               const status =
                 statusByExpert.get(mentor.id) ?? mentor.openRequest?.status
               const canRequest = !status || status === 'declined'
+              const availability = mentor.profileData?.mentorship
+              const availabilityTime = formatMentorshipTimeRange(availability)
+              const skills = getMentorSkills(mentor)
               return (
                 <article className="mentor-card" key={mentor.id}>
                   <div className="mentor-card-top">
                     <Avatar name={mentor.name} size="lg" />
                     <div>
                       <h2>{mentor.name}</h2>
-                      <p>{mentor.headline || 'Mentor'}</p>
+                      <p>{getMentorDepartment(mentor)}</p>
                     </div>
                   </div>
-                  {mentor.expertise && (
-                    <p className="mentor-expertise">{mentor.expertise}</p>
+                  {getMentorPosition(mentor) && (
+                    <p className="mentor-card-position">{getMentorPosition(mentor)}</p>
+                  )}
+                  {skills.length > 0 && (
+                    <div className="mentor-skill-tags" aria-label="Skills">
+                      {skills.slice(0, 4).map((skill) => (
+                        <span className="mentor-skill-tag" key={skill}>{skill}</span>
+                      ))}
+                      {skills.length > 4 && (
+                        <span className="mentor-skill-tag mentor-skill-tag--more">
+                          +{skills.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {availability?.enabled && (
+                    <div className="mentor-availability">
+                      {Array.isArray(availability.days) && availability.days.length > 0 && (
+                        <span><CalendarDays size={14} /> {availability.days.join(', ')}</span>
+                      )}
+                      {availabilityTime && (
+                        <span><Clock size={14} /> {availabilityTime}</span>
+                      )}
+                    </div>
                   )}
                   <div className="mentor-card-foot">
                     <span className="mentor-campus">
                       {mentor.campus || 'University of Dhaka'}
                     </span>
-                    {canRequest ? (
+                    <div className="mentor-card-actions">
                       <button
                         type="button"
-                        className="button button--primary button--sm"
-                        onClick={() => openCompose(mentor)}
+                        className="button button--ghost button--sm"
+                        onClick={() => setProfileId(mentor.id)}
                       >
-                        Request <ArrowRight size={14} />
+                        View profile
                       </button>
-                    ) : (
-                      <span className={`mentor-status ${STATUS_TONE[status]}`}>
-                        {status === 'pending' ? (
-                          <>
-                            <Clock size={13} /> Request sent
-                          </>
-                        ) : (
-                          <>
-                            <Check size={13} /> Accepted
-                          </>
-                        )}
-                      </span>
-                    )}
+                      {canRequest ? (
+                        <button
+                          type="button"
+                          className="button button--primary button--sm"
+                          onClick={() => openCompose(mentor)}
+                        >
+                          Request <ArrowRight size={14} />
+                        </button>
+                      ) : (
+                        <span className={`mentor-status ${STATUS_TONE[status]}`}>
+                          {status === 'pending' ? (
+                            <>
+                              <Clock size={13} /> Request sent
+                            </>
+                          ) : (
+                            <>
+                              <Check size={13} /> Accepted
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </article>
               )
@@ -380,6 +492,38 @@ export default function MentorshipView({ user, term }) {
         </div>
       )}
 
+      {profileId !== null && (
+        <div
+          className="mentor-profile-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setProfileId(null)
+          }}
+        >
+          <section className="mentor-profile-dialog" role="dialog" aria-modal="true" aria-label="Mentor profile">
+            <header className="mentor-profile-dialog-head">
+              <strong>Mentor profile</strong>
+              <button
+                type="button"
+                className="mentor-profile-close"
+                aria-label="Close mentor profile"
+                onClick={() => setProfileId(null)}
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <PeopleView
+              {...postActions}
+              key={profileId}
+              user={user}
+              query={term}
+              onMessage={onMessage}
+              initialPersonId={profileId}
+              profileOnly
+              onClose={() => setProfileId(null)}
+            />
+          </section>
+        </div>
+      )}
     </div>
   )
 }

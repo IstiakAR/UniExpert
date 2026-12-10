@@ -738,11 +738,15 @@ export function createAdminRouter() {
   router.get('/reports', requireAdmin, route(async (_req, res) => {
     const { rows } = await query(`
       SELECT r.*, u.name AS reporter_name, u.email AS reporter_email,
-             p.body AS post_body, hq.title AS question_title
+             COALESCE(p.body, pc.body, hq.title, tu.name, g.name) AS post_body,
+             hq.title AS question_title
       FROM reports r
       JOIN users u ON u.id = r.reporter_id
       LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
+      LEFT JOIN post_comments pc ON r.target_type = 'comment' AND pc.id = r.target_id
       LEFT JOIN help_questions hq ON r.target_type = 'question' AND hq.id = r.target_id
+      LEFT JOIN users tu ON r.target_type = 'user' AND tu.id = r.target_id
+      LEFT JOIN groups g ON r.target_type = 'group' AND g.id = r.target_id
       ORDER BY (r.status = 'open') DESC, r.id DESC
       LIMIT 100
     `)
@@ -767,6 +771,8 @@ export function createAdminRouter() {
           await client.query(`UPDATE posts SET deleted_at = NOW() WHERE id = $1`, [report.target_id])
         } else if (report.target_type === 'question') {
           await client.query(`DELETE FROM help_questions WHERE id = $1`, [report.target_id])
+        } else if (report.target_type === 'comment') {
+          await client.query(`UPDATE post_comments SET deleted_at = NOW() WHERE id = $1`, [report.target_id])
         }
       }
       const resRow = await client.query(

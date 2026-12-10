@@ -63,7 +63,7 @@ export function registerNotificationAndReportRoutes(app, { route, requireAuth, w
     const targetId = parseId(req.body?.targetId)
     const reason = String(req.body?.reason || '').trim()
 
-    if (!['post', 'question'].includes(targetType) || !targetId) {
+    if (!['post', 'question', 'comment', 'user', 'group'].includes(targetType) || !targetId) {
       return res.status(400).json({ error: 'Valid targetType and targetId are required.' })
     }
     if (reason.length < 4 || reason.length > 500) {

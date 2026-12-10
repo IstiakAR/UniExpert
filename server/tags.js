@@ -85,6 +85,14 @@ export function registerTagRoutes(app, { route, requireAuth, writeLimiter }) {
 
     const conditions = []
     const params = []
+    if (req.query.includePending !== '1') {
+      if (req.user?.id) {
+        params.push(req.user.id)
+        conditions.push(`(t.status = 'approved' OR t.created_by = ${params.length})`)
+      } else {
+        conditions.push(`t.status = 'approved'`)
+      }
+    }
     if (domain && DOMAIN_IDS.has(domain)) {
       params.push(domain)
       conditions.push(`t.domain = $${params.length}`)

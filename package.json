@@ -13,6 +13,7 @@
     "test:watch": "node --env-file-if-exists=.env --test --watch test/",
     "preview": "node --env-file-if-exists=.env server/index.js",
     "db:setup": "node --env-file-if-exists=.env server/setup-db.js",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "db:reset": "node --env-file-if-exists=.env server/reset-db.js",
     "admin:create": "node --env-file-if-exists=.env server/create-admin.js",
     "dev:admin": "vite --config vite.admin.config.js"
@@ -38,5 +39,8 @@
     "eslint-plugin-react-refresh": "^0.5.6",
     "globals": "^17.12.0",
     "vite": "^8.3.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

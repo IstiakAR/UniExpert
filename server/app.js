@@ -41,7 +41,7 @@ import {
 import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, cleanDataUrl, parseId } from './validation.js'
-import { cleanPostMedia, persistPostMedia, uploadDir } from './posts/media.js'
+import { cleanPostMedia, persistPostMedia, readMediaObject, uploadDir } from './posts/media.js'
 import { getVisiblePost, listComments, listPosts, listPostsFor, loadVisiblePost } from './posts/queries.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/
@@ -305,9 +305,23 @@ export function createApp() {
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
 
-  app.use(express.json({ limit: '12mb' }))
-  app.use('/admin/api', createAdminRouter())
+  // The JSON body carries base64 media, so give it room for the decoded cap
+  // plus inflation and metadata. Vercel rejects anything over ~4.5 MB before
+  // Express sees it, hence the lower ceiling there.
+  const jsonLimit = Math.min(
+    Math.ceil((config.maxUploadBytes * 4) / 3) + 512 * 1024,
+    config.isServerless ? 4 * 1024 * 1024 : 12 * 1024 * 1024,
+  )
+  app.use(express.json({ limit: jsonLimit }))
+  const adminApi = createAdminRouter()
+  app.use('/admin/api', adminApi)
+  // If the host hands the function a rewritten path (Vercel rewrites
+  // /admin/api/* to this app's /api prefix), the console API must still be
+  // reachable. Same router, same session and CSRF checks.
+  if (config.isServerless) app.use('/api/admin', adminApi)
   app.use(loadSession)
+  // Legacy attachments from before media moved into Postgres. A serverless
+  // filesystem has no such directory; the static middleware just 404s.
   app.use('/uploads', express.static(uploadDir, { index: false, maxAge: '1d', immutable: true }))
 
   const loginLimiter = createRateLimiter({
@@ -329,6 +343,42 @@ export function createApp() {
   })
 
   // ---------- Health ----------
+
+  // ---------- Public config ----------
+
+  app.get('/api/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300')
+    res.json({
+      maxUploadBytes: config.maxUploadBytes,
+      mediaStorage: config.mediaStorage,
+    })
+  })
+
+  // ---------- Media ----------
+
+  // Attachments are immutable: the id is a fresh UUID per upload, so the
+  // response can be cached forever at the edge.
+  //
+  // New URLs use /api/media/:id so a host only has to route the /api prefix
+  // (Vercel rewrites, for example). /media/:id stays for older rows.
+  const MEDIA_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const serveMedia = route(async (req, res) => {
+    if (!MEDIA_ID_RE.test(req.params.id)) {
+      return fail(res, 404, 'That attachment could not be found.')
+    }
+    const file = await readMediaObject(req.params.id)
+    if (!file) return fail(res, 404, 'That attachment could not be found.')
+
+    res.setHeader('Content-Type', file.mimeType)
+    res.setHeader('Content-Length', String(file.byteSize))
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Disposition', 'inline')
+    res.end(file.data)
+  })
+
+  app.get('/api/media/:id', serveMedia)
+  app.get('/media/:id', serveMedia)
 
   app.get('/api/health', route(async (_req, res) => {
     let database = 'ok'
@@ -1345,7 +1395,7 @@ export function createApp() {
   // ---------- Static build (production) ----------
 
   const distDir = fileURLToPath(new URL('../dist/', import.meta.url))
-  if (existsSync(join(distDir, 'index.html'))) {
+  if (!config.isServerless && existsSync(join(distDir, 'index.html'))) {
     app.use(express.static(distDir))
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.path.startsWith('/api')) return next()

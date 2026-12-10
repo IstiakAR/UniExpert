@@ -4,6 +4,13 @@ import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import { DOMAIN_OPTIONS } from './shared'
 
+// Matches the server default, then the real value arrives from /api/config.
+const DEFAULT_MAX_BYTES = 2_800_000
+
+function megabytes(bytes) {
+  return `${Math.round((bytes / 1_000_000) * 10) / 10} MB`
+}
+
 // `simple` hides the domain and #tag pickers (used inside groups);
 // `audience` is the name shown in "Share with …".
 export default function Composer({
@@ -27,6 +34,23 @@ export default function Composer({
   const [media, setMedia] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [maxBytes, setMaxBytes] = useState(DEFAULT_MAX_BYTES)
+
+  useEffect(() => {
+    let alive = true
+    api.config()
+      .then((data) => {
+        if (alive && Number.isFinite(data.maxUploadBytes)) {
+          setMaxBytes(data.maxUploadBytes)
+        }
+      })
+      .catch(() => {
+        // Keep the conservative default; the server enforces the same thing.
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
     if (simple || !open) return undefined
@@ -102,7 +126,9 @@ export default function Composer({
       bitmap.close()
       return { data: canvas.toDataURL('image/jpeg', 0.78), type: 'image', mimeType: 'image/jpeg', name: file.name }
     }
-    if (file.size > 6 * 1024 * 1024) throw new Error('Keep each video under 6 MB.')
+    if (file.size > maxBytes) {
+      throw new Error(`Keep each video under ${megabytes(maxBytes)}.`)
+    }
     const data = await new Promise((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(reader.result)
@@ -133,8 +159,10 @@ export default function Composer({
         if (!isImage && !isVideo) throw new Error('Attach an image, or an MP4, WebM or MOV video.')
       }
       const attachments = await Promise.all(files.map(readFile))
-      if ([...media, ...attachments].reduce((total, item) => total + item.data.length, 0) > 10_000_000) {
-        throw new Error('These attachments are too large together. Remove a file or choose smaller ones.')
+      // Data URLs are base64, so compare encoded length against the encoded cap.
+      const encodedCap = Math.ceil((maxBytes * 4) / 3)
+      if ([...media, ...attachments].reduce((total, item) => total + item.data.length, 0) > encodedCap) {
+        throw new Error(`These attachments are too large together. Keep the whole post under ${megabytes(maxBytes)}.`)
       }
       setMedia((current) => [...current, ...attachments])
     } catch (err) {

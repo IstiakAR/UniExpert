@@ -32,6 +32,9 @@ async function request(path, { method = 'GET', body } = {}) {
 export const api = {
   me: () => request('/api/auth/me'),
   googleConfig: () => request('/api/auth/google/config'),
+  // Upload ceiling and storage mode, so the composer can explain the real
+  // limit instead of hardcoding one that the server will reject.
+  config: () => request('/api/config'),
   updateProfile: (profile) =>
     request('/api/profile', { method: 'PUT', body: profile }),
   login: (email, password, remember = true) =>

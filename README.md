@@ -294,6 +294,8 @@ the suite somewhere else. The role that creates the test database needs
 | Method | Route                          | Purpose                              |
 | ------ | ------------------------------ | ------------------------------------ |
 | GET    | `/api/health`                  | Liveness + database check            |
+| GET    | `/api/config`                  | Upload ceiling and storage mode      |
+| GET    | `/api/media/:id`               | Stored attachment (cached forever)   |
 | POST   | `/api/auth/register`           | Join with a valid email address      |
 | POST   | `/api/auth/login`              | Sign in                              |
 | POST   | `/api/auth/logout`             | Revoke the current session           |
@@ -353,10 +355,62 @@ The server refuses to start in production without a 32+ character
 itself does not terminate TLS) and set `TRUST_PROXY=1` only when a trusted proxy
 is in front.
 
+## Deploy to Vercel with Neon
+
+Everything runs on Vercel: the Vite build is static, and `api/index.js` exports
+the same Express app as a serverless function. Neon provides Postgres.
+
+1. **Create the Neon database** and copy both connection strings. Use the
+   pooled one (host contains `-pooler`) for `DATABASE_URL`; migrations use the
+   direct host, which is derived automatically, or set `DIRECT_URL`.
+2. **Run migrations from your machine**, not from the function. Cold starts must
+   stay side-effect free:
+
+   ```bash
+   DATABASE_URL="postgres://...-pooler...neon.tech/neondb?sslmode=require" \
+     npm run db:migrate
+   ```
+
+   Create the first admin afterwards with `npm run admin:create`.
+3. **Set env vars in Vercel** (Production and Preview):
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Neon pooled connection string |
+   | `DIRECT_URL` | Neon direct string (optional; derived otherwise) |
+   | `SESSION_SECRET` | 32+ random characters |
+   | `APP_ORIGIN` | `https://your-app.vercel.app` |
+   | `GOOGLE_REDIRECT_URI` | `https://your-app.vercel.app/api/auth/google/callback` |
+   | `TRUST_PROXY` | `1` |
+   | `DATABASE_POOL_MAX` | `2` |
+   | `SEED_DEMO_DATA` | `0` |
+   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | only if using Gmail sign-in |
+
+4. **Deploy.** `vercel.json` builds `npm run build`, serves `dist/`, and routes
+   `/api/*` to `api/index.js`. Add the production redirect URI above to the
+   Google OAuth client.
+
+Notes that matter on a serverless host:
+
+- **Uploads are stored in Postgres** (`media_objects`) and served from
+  `/api/media/<uuid>` with an immutable cache header. Vercel's filesystem is
+  read-only and temporary, so writing files to `server/uploads` would lose every
+  attachment. Bytes in Neon survive restarts and can be cached at the edge.
+- **Request bodies cap at 2.8 MB decoded** (`MAX_UPLOAD_BYTES`), because Vercel
+  rejects bodies over ~4.5 MB and base64 inflates by a third. The composer reads
+  the real limit from `/api/config` and says so before an upload fails.
+- **Rate limits use Postgres** automatically on Vercel (`RATE_LIMIT_STORE`),
+  since an in-memory Map resets on every cold start and instance.
+- **Migrations do not run in the function.** Use `npm run db:migrate` before
+  deploying schema changes.
+- Function duration is 30s and memory 1 GB (set in `vercel.json`). A cold Neon
+  connection can take a second; that is normal.
+
 ## Known limitations
 
-- Rate limiting is in-memory: per process, reset on restart, not shared across
-  multiple instances.
+- Rate limiting is in-memory by default: per process, reset on restart, not
+  shared across instances. Set `RATE_LIMIT_STORE=postgres` (automatic on Vercel)
+  to share the windows through the database.
 - No CSRF token. `SameSite=Lax` plus JSON request bodies is the current
   mitigation; add tokens before exposing sensitive cross-site flows.
 - No email delivery, password reset, or email ownership verification.
@@ -373,6 +427,9 @@ is in front.
   Postgres FTS or a search service.
 - Messaging is a browser-local preview. There is no message API, delivery,
   read state, or unread count, and clearing site data erases the threads.
+- Media is stored in Postgres, which is simple but not a CDN: very large video
+  libraries would be better served from object storage. Vercel's ~4.5 MB request
+  limit also caps uploads at 2.8 MB decoded there.
 
 ---
 

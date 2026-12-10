@@ -68,6 +68,17 @@ if (isTest && !env.DATABASE_URL && !env.PG_URL && !env.PGDATABASE) {
 
 const databasePoolMax = readInt('DATABASE_POOL_MAX', 10, { min: 1 })
 
+// Serverless hosts cap request bodies (Vercel rejects anything over ~4.5 MB).
+// Media is stored in Postgres, which needs the decoded size to stay inside the
+// JSON limit after base64 inflation, so the default is deliberately modest and
+// overridable for a self-hosted deployment.
+const isServerless = Boolean(env.VERCEL)
+const maxUploadBytes = readInt(
+  'MAX_UPLOAD_BYTES',
+  isServerless ? 2_800_000 : 9_000_000,
+  { min: 100_000 },
+)
+
 export const config = Object.freeze({
   isProduction,
   isTest,
@@ -75,6 +86,12 @@ export const config = Object.freeze({
   databaseUrl,
   databaseDirectUrl: deriveDirectDatabaseUrl(databaseUrl),
   databasePoolMax,
+  // True on Vercel and similar platforms: no writable disk, one process per
+  // request, and no boot-time side effects.
+  isServerless,
+  maxUploadBytes,
+  // Media bytes live in Postgres; exposed so the client can explain limits.
+  mediaStorage: 'database',
   // Demo rows use published passwords, so production only seeds when it is
   // explicitly asked for. A normal deployment starts empty and uses
   // `npm run admin:create` for the first account.
@@ -111,6 +128,10 @@ export const config = Object.freeze({
     hostedDomain: (env.GOOGLE_HOSTED_DOMAIN || '').trim().toLowerCase(),
   }),
   rateLimit: Object.freeze({
+    // With one process per request the in-memory limiter resets constantly, so
+    // serverless deployments share a Postgres-backed window instead.
+    store:
+      env.RATE_LIMIT_STORE || (isServerless ? 'postgres' : 'memory'),
     disabled:
       env.RATE_LIMIT_DISABLED === '1' ||
       env.RATE_LIMIT_DISABLED === 'true',

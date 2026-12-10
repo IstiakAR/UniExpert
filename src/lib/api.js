@@ -53,6 +53,9 @@ export const api = {
       body: { email, code, newPassword },
     }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
+  logoutAll: () => request('/api/auth/logout-all', { method: 'POST' }),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } }),
 
   stats: () => request('/api/stats'),
   domains: () => request('/api/domains'),

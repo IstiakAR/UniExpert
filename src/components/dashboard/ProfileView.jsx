@@ -22,6 +22,7 @@ import {
   ThumbsUp,
   UserRoundCheck,
 } from 'lucide-react'
+import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import Composer from './Composer'
 import EmptyState from './EmptyState'
@@ -289,6 +290,45 @@ export default function ProfileView({
   const [roleRequestError, setRoleRequestError] = useState('')
   const [mentorshipActionBusy, setMentorshipActionBusy] = useState(false)
   const [mentorshipActionError, setMentorshipActionError] = useState('')
+  const [pwOpen, setPwOpen] = useState(false)
+  const [curPw, setCurPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [pwBusy, setPwBusy] = useState(false)
+  const [pwMsg, setPwMsg] = useState('')
+  const [pwErr, setPwErr] = useState('')
+
+  async function submitPasswordChange(event) {
+    event.preventDefault()
+    if (pwBusy) return
+    setPwErr('')
+    setPwMsg('')
+    if (newPw.length < 8) {
+      setPwErr('New password must be at least 8 characters.')
+      return
+    }
+    setPwBusy(true)
+    try {
+      const res = await api.changePassword(curPw, newPw)
+      setCurPw('')
+      setNewPw('')
+      setPwOpen(false)
+      setPwMsg(res.message || 'Password updated.')
+    } catch (err) {
+      setPwErr(err.message)
+    } finally {
+      setPwBusy(false)
+    }
+  }
+
+  async function handleLogoutAll() {
+    if (!window.confirm('Sign out of all devices including this one?')) return
+    try {
+      await api.logoutAll()
+      window.location.reload()
+    } catch (err) {
+      setPwErr(err.message)
+    }
+  }
   const profilePhotoRef = useRef(null)
   const coverPhotoRef = useRef(null)
   const mentorEditorRef = useRef(null)
@@ -1184,6 +1224,43 @@ export default function ProfileView({
               )}
             </section>
           )}
+
+          <section className="profile-section">
+            <div className="profile-section-head">
+              <h2>Account Security</h2>
+            </div>
+            {pwMsg && <p className="notice" role="status">{pwMsg}</p>}
+            {pwErr && <p className="inline-error" role="alert">{pwErr}</p>}
+            {pwOpen ? (
+              <form className="help-ask-form" onSubmit={submitPasswordChange} style={{ marginTop: '0.5rem' }}>
+                <label className="help-field">
+                  <span>Current password</span>
+                  <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} required />
+                </label>
+                <label className="help-field">
+                  <span>New password (8+ chars)</span>
+                  <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={8} required />
+                </label>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button type="submit" className="button button--primary button--sm" disabled={pwBusy}>
+                    {pwBusy ? 'Saving…' : 'Update password'}
+                  </button>
+                  <button type="button" className="button button--ghost button--sm" onClick={() => setPwOpen(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button type="button" className="button button--ghost button--sm" onClick={() => setPwOpen(true)}>
+                  Change password
+                </button>
+                <button type="button" className="button button--ghost button--sm" onClick={handleLogoutAll}>
+                  Sign out everywhere
+                </button>
+              </div>
+            )}
+          </section>
         </aside>
       </div>
       </>}

@@ -545,6 +545,32 @@ export function createApp() {
     res.json({ ok: true })
   }))
 
+  app.post('/api/auth/logout-all', requireAuth, route(async (req, res) => {
+    await query('DELETE FROM sessions WHERE user_id = $1', [req.user.id])
+    res.setHeader('Set-Cookie', clearSessionCookie())
+    res.json({ ok: true })
+  }))
+
+  app.post('/api/auth/change-password', loginLimiter, requireAuth, route(async (req, res) => {
+    const currentPassword = asString(req.body?.currentPassword)
+    const newPassword = asString(req.body?.newPassword)
+    if (!currentPassword || !verifyPassword(currentPassword, req.user.password_hash)) {
+      return fail(res, 401, 'Current password is incorrect.')
+    }
+    if (newPassword.length < 8 || newPassword.length > 200) {
+      return fail(res, 400, 'New password must be 8–200 characters.')
+    }
+    await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [
+      hashPassword(newPassword),
+      req.user.id,
+    ])
+    await query('DELETE FROM sessions WHERE user_id = $1 AND id <> $2', [
+      req.user.id,
+      req.sessionId,
+    ])
+    res.json({ ok: true, message: 'Password changed and other sessions signed out.' })
+  }))
+
   app.get('/api/auth/me', (req, res) => {
     if (!req.user) return fail(res, 401, 'Not signed in.')
     res.json({ user: privateUser(req.user) })

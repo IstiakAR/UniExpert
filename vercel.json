@@ -17,7 +17,7 @@
     },
     {
       "source": "/admin/api/:path*",
-      "destination": "/api/admin/:path*"
+      "destination": "/api"
     },
     {
       "source": "/admin",

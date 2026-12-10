@@ -40,7 +40,7 @@ import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, cleanDataUrl, parseId } from './validation.js'
 import { cleanPostMedia, persistPostMedia, uploadDir } from './posts/media.js'
-import { listComments, listPosts, listPostsFor, loadVisiblePost } from './posts/queries.js'
+import { getVisiblePost, listComments, listPosts, listPostsFor, loadVisiblePost } from './posts/queries.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/
 const ROLES = ['student', 'faculty', 'alumni', 'expert']
@@ -1119,6 +1119,15 @@ export function createApp() {
       })
     }
     res.json({ posts: await listPostsFor(visible, req.user.id) })
+  }))
+
+  // A single post, for shared #post-<id> links. Group posts only for members.
+  app.get('/api/posts/:id', route(async (req, res) => {
+    const postId = parseId(req.params.id)
+    if (!postId) return fail(res, 400, 'That post id is invalid.')
+    const post = await getVisiblePost(postId, req.user?.id)
+    if (!post) return fail(res, 404, 'That post no longer exists or is not visible to you.')
+    res.json({ post })
   }))
 
   app.get('/api/posts/:id/comments', route(async (req, res) => {

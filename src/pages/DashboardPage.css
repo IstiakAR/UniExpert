@@ -1151,6 +1151,35 @@
   color: var(--ink);
 }
 
+.comment-report {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 0.2rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.comment:hover .comment-report,
+.comment-report:focus-visible {
+  opacity: 1;
+}
+
+.comment-report:hover {
+  color: #b91c1c;
+}
+
+@media (hover: none) {
+  .comment-report {
+    opacity: 1;
+  }
+}
+
 .comment-body p {
   margin: 0.25rem 0 0;
   font-size: 0.78rem;

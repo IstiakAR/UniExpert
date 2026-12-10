@@ -4,6 +4,7 @@ import {
   BriefcaseBusiness,
   CalendarDays,
   Clock,
+  Flag,
   GraduationCap,
   MapPin,
   MessageSquare,
@@ -258,6 +259,16 @@ export default function PeopleView({
                 >
                   <MessageSquare size={15} /> Message
                 </button>
+                {onReport && person.id !== user?.id && (
+                  <button
+                    type="button"
+                    className="button button--ghost button--sm"
+                    onClick={() => onReport('user', person.id)}
+                    aria-label={`Report ${person.name}`}
+                  >
+                    <Flag size={14} /> Report
+                  </button>
+                )}
               </header>
 
               {person.about && (

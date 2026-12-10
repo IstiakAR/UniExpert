@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, LogOut, MessageSquare, Trash2, UserPlus, Users } from 'lucide-react'
+import { ArrowLeft, Flag, LogOut, MessageSquare, Trash2, UserPlus, Users } from 'lucide-react'
 import { api } from '../../lib/api'
+import { promptReport } from '../../lib/report'
 import EmptyState from '../dashboard/EmptyState'
 import { countLabel } from '../dashboard/shared'
 import AddPeopleTab from './AddPeopleTab'
@@ -12,6 +13,7 @@ export default function GroupDetail({ groupId, user, onBack, onChanged }) {
   const [tab, setTab] = useState('posts')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
 
   const load = useCallback(() => {
     api.group(groupId)
@@ -75,6 +77,11 @@ export default function GroupDetail({ groupId, user, onBack, onChanged }) {
     })
   }
 
+  async function report() {
+    const message = await promptReport('group', group.id)
+    if (message) setNotice(message)
+  }
+
   function destroy() {
     if (!window.confirm(`Delete “${group.name}” for everyone? Its posts are deleted too.`)) return
     run(async () => {
@@ -112,11 +119,18 @@ export default function GroupDetail({ groupId, user, onBack, onChanged }) {
             <Trash2 size={14} /> Delete group
           </button>
         ) : (
-          <button type="button" className="button button--ghost button--sm" disabled={busy} onClick={leave}>
-            <LogOut size={14} /> Leave
-          </button>
+          <div className="group-hero-actions">
+            <button type="button" className="button button--ghost button--sm" disabled={busy} onClick={report}>
+              <Flag size={14} /> Report
+            </button>
+            <button type="button" className="button button--ghost button--sm" disabled={busy} onClick={leave}>
+              <LogOut size={14} /> Leave
+            </button>
+          </div>
         )}
       </section>
+
+      {notice && <p className="thread-status" role="status">{notice}</p>}
 
       <nav className="group-tabs" role="tablist" aria-label="Group sections">
         {tabs.map((item) => {

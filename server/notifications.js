@@ -1,5 +1,6 @@
 import { pool } from './db.js'
 import { parseId } from './validation.js'
+import { loadVisiblePost } from './posts/queries.js'
 
 export async function createNotification({ userId, kind, subjectId = null, payload = {} }) {
   if (!userId) return
@@ -8,6 +9,34 @@ export async function createNotification({ userId, kind, subjectId = null, paylo
      VALUES ($1, $2, $3, $4)`,
     [userId, kind, subjectId, JSON.stringify(payload)],
   )
+}
+
+// The reporter must be able to see what they report: posts and comments
+// follow post visibility, and a group only to its members (or invitees).
+async function reportTargetExists(targetType, targetId, viewerId) {
+  if (targetType === 'post') {
+    return Boolean(await loadVisiblePost(targetId, viewerId))
+  }
+  if (targetType === 'comment') {
+    const { rows } = await pool.query(
+      'SELECT post_id FROM post_comments WHERE id = $1 AND deleted_at IS NULL',
+      [targetId],
+    )
+    return Boolean(rows[0] && (await loadVisiblePost(rows[0].post_id, viewerId)))
+  }
+  if (targetType === 'user') {
+    const { rows } = await pool.query(`SELECT 1 FROM users WHERE id = $1 AND role <> 'admin'`, [targetId])
+    return Boolean(rows[0])
+  }
+  if (targetType === 'group') {
+    const { rows } = await pool.query(
+      'SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2',
+      [targetId, viewerId],
+    )
+    return Boolean(rows[0])
+  }
+  const { rows } = await pool.query('SELECT 1 FROM help_questions WHERE id = $1', [targetId])
+  return Boolean(rows[0])
 }
 
 export function registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter }) {
@@ -68,6 +97,22 @@ export function registerNotificationAndReportRoutes(app, { route, requireAuth, w
     }
     if (reason.length < 4 || reason.length > 500) {
       return res.status(400).json({ error: 'Provide a short reason (4–500 characters).' })
+    }
+    if (targetType === 'user' && targetId === req.user.id) {
+      return res.status(400).json({ error: 'You cannot report yourself.' })
+    }
+    if (!(await reportTargetExists(targetType, targetId, req.user.id))) {
+      return res.status(404).json({ error: 'That item no longer exists.' })
+    }
+
+    const duplicate = await pool.query(
+      `SELECT 1 FROM reports
+       WHERE reporter_id = $1 AND target_type = $2 AND target_id = $3 AND status = 'open'
+       LIMIT 1`,
+      [req.user.id, targetType, targetId],
+    )
+    if (duplicate.rows[0]) {
+      return res.status(409).json({ error: 'You already reported this. Moderators will review it.' })
     }
 
     const inserted = await pool.query(

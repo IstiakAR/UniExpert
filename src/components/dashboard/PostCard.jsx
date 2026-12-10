@@ -146,7 +146,7 @@ export default function PostCard({
           <button
             type="button"
             className="post-action"
-            onClick={() => onReport(post)}
+            onClick={() => onReport('post', post.id)}
             aria-label="Report post"
           >
             <Flag size={14} />
@@ -165,7 +165,7 @@ export default function PostCard({
       </footer>
 
       {threadOpen && (
-        <CommentThread post={post} user={user} onComment={onComment} />
+        <CommentThread post={post} user={user} onComment={onComment} onReport={onReport} />
       )}
     </article>
   )

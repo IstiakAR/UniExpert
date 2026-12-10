@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MessageSquare } from 'lucide-react'
 import { api } from '../../lib/api'
+import { promptReport } from '../../lib/report'
 import Composer from '../dashboard/Composer'
 import EmptyState from '../dashboard/EmptyState'
 import PostCard from '../dashboard/PostCard'
@@ -10,12 +11,21 @@ import PostCard from '../dashboard/PostCard'
 export default function GroupPostsTab({ group, user }) {
   const [posts, setPosts] = useState(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let alive = true
     api.groupPosts(group.id)
       .then((res) => {
-        if (alive) setPosts(res.posts)
+        if (!alive) return
+        setPosts(res.posts)
+        // Arrived from a shared #post-<id> link to a post in this group.
+        const match = /^#post-(\d+)$/.exec(window.location.hash)
+        if (match && res.posts.some((p) => p.id === Number(match[1]))) {
+          window.setTimeout(() => {
+            document.getElementById(`post-${match[1]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }, 80)
+        }
       })
       .catch((err) => {
         if (alive) setError(err.message)
@@ -47,10 +57,16 @@ export default function GroupPostsTab({ group, user }) {
     return res.comments
   }
 
+  async function report(targetType, targetId) {
+    const message = await promptReport(targetType, targetId)
+    if (message) setNotice(message)
+  }
+
   return (
     <div className="group-tab">
       <Composer user={user} onCreate={create} simple audience={group.name} />
       {error && <p className="inline-error" role="alert">{error}</p>}
+      {notice && <p className="thread-status" role="status">{notice}</p>}
       {posts === null ? (
         <div className="loading-state">Loading posts…</div>
       ) : posts.length === 0 ? (
@@ -68,6 +84,7 @@ export default function GroupPostsTab({ group, user }) {
               user={user}
               onLike={like}
               onComment={comment}
+              onReport={report}
               onOpenTag={() => {}}
             />
           ))}

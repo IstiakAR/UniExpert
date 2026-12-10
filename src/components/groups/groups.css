@@ -315,6 +315,12 @@
   min-width: 0;
 }
 
+.group-hero-actions {
+  display: flex;
+  flex: none;
+  gap: 0.4rem;
+}
+
 .group-hero h1 {
   margin: 0;
   font-size: 1.25rem;

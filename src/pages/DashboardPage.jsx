@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { RefreshCw, X } from 'lucide-react'
 import { api } from '../lib/api'
+import { promptReport } from '../lib/report'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
 import GroupsPage from '../components/groups/GroupsPage'
@@ -73,6 +74,37 @@ export default function DashboardPage({
     if (flash) onFlashHandled?.()
   }, [flash, onFlashHandled])
 
+  function focusPost(id) {
+    setView('home')
+    setCategory('all')
+    setOpenThreadId(id)
+    window.setTimeout(() => {
+      document.getElementById(`post-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
+  }
+
+  // Open a shared #post-<id> link. Posts beyond the loaded page are fetched
+  // and added to the feed; a group post opens its group instead. `loaded`
+  // defaults to the current feed; the first load passes its fresh page.
+  const openSharedPost = useEffectEvent(async (id, loaded = posts) => {
+    if (loaded.some((p) => p.id === id)) {
+      focusPost(id)
+      return
+    }
+    try {
+      const { post } = await api.post(id)
+      if (post.groupId) {
+        setView('groups')
+        setGroupToOpen(post.groupId)
+        return
+      }
+      setPosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [post, ...prev]))
+      focusPost(post.id)
+    } catch {
+      setNotice('That post is no longer available.')
+    }
+  })
+
   useEffect(() => {
     let alive = true
     Promise.all([
@@ -89,15 +121,7 @@ export default function DashboardPage({
         setFollowedTags(followedData?.slugs || [])
         if (bookmarksData?.postIds) setBookmarks(bookmarksData.postIds)
         const postMatch = /^#post-(\d+)$/.exec(window.location.hash)
-        if (postMatch) {
-          const targetId = Number(postMatch[1])
-          if ((postsData.posts || []).some((p) => p.id === targetId)) {
-            setOpenThreadId(targetId)
-            window.setTimeout(() => {
-              document.getElementById(`post-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            }, 80)
-          }
-        }
+        if (postMatch) openSharedPost(Number(postMatch[1]), postsData.posts || [])
       })
       .catch((err) => {
         if (alive) setError(err.message)
@@ -109,6 +133,16 @@ export default function DashboardPage({
       alive = false
     }
   }, [reloadKey])
+
+  // A link pasted while the dashboard is already open.
+  useEffect(() => {
+    function onHashChange() {
+      const match = /^#post-(\d+)$/.exec(window.location.hash)
+      if (match) openSharedPost(Number(match[1]))
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   useEffect(() => {
     if (view !== 'profile') return undefined
@@ -290,15 +324,10 @@ export default function DashboardPage({
     return data.comments
   }
 
-  async function handleReport(post) {
-    const reason = window.prompt('Why are you reporting this post? (e.g. spam, harassment, off-topic)')
-    if (!reason || reason.trim().length < 4) return
-    try {
-      await api.reportContent('post', post.id, reason.trim())
-      setNotice('Report submitted to moderators.')
-    } catch (err) {
-      setNotice(err.message)
-    }
+  // targetType: 'post' | 'comment' | 'user' | 'group'
+  async function handleReport(targetType, targetId) {
+    const message = await promptReport(targetType, targetId)
+    if (message) setNotice(message)
   }
 
   async function handleBookmark(id) {

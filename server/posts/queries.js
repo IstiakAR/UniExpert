@@ -27,12 +27,17 @@ function shapePost(row) {
 // Without `groupId` this is the campus feed, which never includes group
 // posts. With it, only that group's posts are returned; callers must check
 // membership first.
-export async function listPosts(viewerId, { groupId = null, authorId = null, limit = 50, offset = 0 } = {}) {
+// With `postId`, only that post is returned, campus or group alike; callers
+// must check visibility first (see loadVisiblePost).
+export async function listPosts(viewerId, { groupId = null, authorId = null, postId = null, limit = 50, offset = 0 } = {}) {
   const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 50))
   const safeOffset = Math.max(0, Number.parseInt(offset, 10) || 0)
   const params = [viewerId ?? -1]
   const filters = ['posts.deleted_at IS NULL']
-  if (groupId) {
+  if (postId) {
+    params.push(postId)
+    filters.push(`posts.id = $${params.length}`)
+  } else if (groupId) {
     params.push(groupId)
     filters.push(`posts.group_id = $${params.length}`)
   } else {
@@ -112,6 +117,13 @@ export async function loadVisiblePost(postId, viewerId) {
   )
   const row = rows[0]
   return row && row.visible ? row : null
+}
+
+// One post in feed shape, or null when it is gone or the viewer may not see it.
+export async function getVisiblePost(postId, viewerId) {
+  if (!(await loadVisiblePost(postId, viewerId))) return null
+  const [post] = await listPosts(viewerId, { postId, limit: 1 })
+  return post || null
 }
 
 // After a change to a post, send back the list it belongs to.

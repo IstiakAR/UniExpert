@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Send } from 'lucide-react'
+import { Flag, Send } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import { timeAgo } from './shared'
 
-export default function CommentThread({ post, user, onComment }) {
+export default function CommentThread({ post, user, onComment, onReport }) {
   const [comments, setComments] = useState(null)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -59,6 +59,17 @@ export default function CommentThread({ post, user, onComment }) {
             <div className="comment-meta">
               <strong>{comment.author.name}</strong>
               <span>{timeAgo(comment.createdAt)}</span>
+              {onReport && comment.author.id !== user.id && (
+                <button
+                  type="button"
+                  className="comment-report"
+                  onClick={() => onReport('comment', comment.id)}
+                  aria-label={`Report reply by ${comment.author.name}`}
+                  title="Report reply"
+                >
+                  <Flag size={12} />
+                </button>
+              )}
             </div>
             <p>{comment.body}</p>
           </div>

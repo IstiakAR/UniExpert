@@ -195,7 +195,7 @@ export default function Composer({
   return (
     <form className="composer" onSubmit={submit}>
       <div className="composer-head">
-        <Avatar name={user.name} size="sm" />
+        <Avatar name={user.name} photo={user.profileData?.profilePhoto} size="sm" />
         <span>
           Share with <strong>{audience}</strong>
         </span>

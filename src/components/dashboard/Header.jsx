@@ -290,14 +290,14 @@ export default function Header({
                 setNotificationsOpen(false)
               }}
             >
-              <Avatar name={user.name} size="sm" />
+              <Avatar name={user.name} photo={user.profileData?.profilePhoto} size="sm" />
               <ChevronDown size={14} />
             </button>
 
             {profileOpen && (
               <div className="header-popover header-popover--menu" role="menu">
                 <div className="profile-menu-head">
-                  <Avatar name={user.name} size="md" />
+                  <Avatar name={user.name} photo={user.profileData?.profilePhoto} size="md" />
                   <div>
                     <strong>{user.name}</strong>
                     <span>University of Dhaka</span>

@@ -45,7 +45,7 @@ export default function PostCard({
       className={`post-card${threadOpen ? ' is-open' : ''}`}
     >
       <header className="post-head">
-        <Avatar name={post.author.name} size="sm" />
+        <Avatar name={post.author.name} photo={post.author.profilePhoto} size="sm" />
         <div className="post-identity">
           {onOpenPerson && post.author?.id ? (
             <button type="button" className="post-author-btn" onClick={() => onOpenPerson(post.author.id)}>

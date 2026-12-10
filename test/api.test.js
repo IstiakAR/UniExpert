@@ -615,6 +615,19 @@ describe('Posts', () => {
     const reader = await createUser({ email: 'replier@du.ac.bd' })
     const authorLogin = await login(author)
     const readerLogin = await login(reader)
+    const profilePhoto = 'data:image/png;base64,dGVzdA=='
+    await query(
+      `UPDATE users
+       SET profile_data = jsonb_build_object('profilePhoto', $1)
+       WHERE id = $2`,
+      [profilePhoto, author.id],
+    )
+    await query(
+      `UPDATE users
+       SET profile_data = jsonb_build_object('profilePhoto', $1)
+       WHERE id = $2`,
+      [profilePhoto, reader.id],
+    )
 
     const created = await http('POST', '/api/posts', {
       cookie: authorLogin.cookie,
@@ -622,6 +635,7 @@ describe('Posts', () => {
     })
     const postId = created.data.posts[0].id
     assert.equal(created.data.posts[0].commentCount, 0)
+    assert.equal(created.data.posts[0].author.profilePhoto, profilePhoto)
 
     const reply = await http('POST', `/api/posts/${postId}/comments`, {
       cookie: readerLogin.cookie,
@@ -631,6 +645,7 @@ describe('Posts', () => {
     assert.equal(reply.data.comments.length, 1)
     assert.equal(reply.data.comments[0].body, 'Thursday works for me.')
     assert.equal(reply.data.comments[0].author.name, reader.name)
+    assert.equal(reply.data.comments[0].author.profilePhoto, profilePhoto)
 
     const feed = await http('GET', '/api/posts', { cookie: authorLogin.cookie })
     assert.equal(feed.data.posts[0].commentCount, 1)

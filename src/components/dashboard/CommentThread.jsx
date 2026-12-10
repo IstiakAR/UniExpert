@@ -54,7 +54,7 @@ export default function CommentThread({ post, user, onComment, onReport }) {
 
       {(comments ?? []).map((comment) => (
         <article className="comment" key={comment.id}>
-          <Avatar name={comment.author.name} size="xs" />
+          <Avatar name={comment.author.name} photo={comment.author.profilePhoto} size="xs" />
           <div className="comment-body">
             <div className="comment-meta">
               <strong>{comment.author.name}</strong>
@@ -81,7 +81,7 @@ export default function CommentThread({ post, user, onComment, onReport }) {
       )}
 
       <form className="reply-form" onSubmit={submit}>
-        <Avatar name={user.name} size="xs" />
+        <Avatar name={user.name} photo={user.profileData?.profilePhoto} size="xs" />
         <input
           ref={inputRef}
           value={draft}

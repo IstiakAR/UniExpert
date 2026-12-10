@@ -6,16 +6,40 @@ import { announce, GROUPS_CHANGED } from '../groups/events'
 import { describeNotification } from './describeNotification'
 import './notifications.css'
 
-export default function NotificationsPanel({ notifications, unreadCount, onRefresh, onClose, onNavigate }) {
+export default function NotificationsPanel({
+  notifications,
+  unreadCount,
+  hasMore = false,
+  onRefresh,
+  onLoadMore,
+  onMarkedRead,
+  onClose,
+  onNavigate,
+}) {
   const [filter, setFilter] = useState('all')
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
+  const [loadingMore, setLoadingMore] = useState(false)
+
+  async function loadMore() {
+    if (loadingMore) return
+    setLoadingMore(true)
+    setError('')
+    try {
+      await onLoadMore()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const list = filter === 'unread' ? notifications.filter((n) => !n.readAt) : notifications
 
   async function open(n, target, href) {
     if (!n.readAt) {
       await api.markNotificationsRead(n.id).catch(() => {})
+      onMarkedRead?.(n.id)
       onRefresh()
     }
     if (href) {
@@ -56,6 +80,7 @@ export default function NotificationsPanel({ notifications, unreadCount, onRefre
               className="notif-text-button"
               onClick={async () => {
                 await api.markNotificationsRead().catch(() => {})
+                onMarkedRead?.(null)
                 onRefresh()
               }}
             >
@@ -150,6 +175,12 @@ export default function NotificationsPanel({ notifications, unreadCount, onRefre
             )
           })}
         </ul>
+      )}
+
+      {hasMore && onLoadMore && (
+        <button type="button" className="notif-load-more" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load older notifications'}
+        </button>
       )}
     </div>
   )

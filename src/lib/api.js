@@ -54,6 +54,12 @@ export const api = {
     }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   logoutAll: () => request('/api/auth/logout-all', { method: 'POST' }),
+  startEmailChange: (newEmail, currentPassword) =>
+    request('/api/account/email/start', { method: 'POST', body: { newEmail, currentPassword } }),
+  confirmEmailChange: (newEmail, code) =>
+    request('/api/account/email/confirm', { method: 'POST', body: { newEmail, code } }),
+  deleteAccount: (password, confirmation) =>
+    request('/api/account/delete', { method: 'POST', body: { password, confirmation } }),
   changePassword: (currentPassword, newPassword) =>
     request('/api/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } }),
 
@@ -161,7 +167,8 @@ export const api = {
   createGroupPost: (id, body, media = []) =>
     request(`/api/groups/${id}/posts`, { method: 'POST', body: { body, media } }),
 
-  notifications: () => request('/api/notifications'),
+  notifications: ({ before = null, limit = 20 } = {}) =>
+    request(`/api/notifications?limit=${limit}${before ? `&before=${before}` : ''}`),
   markNotificationsRead: (id = null) =>
     request('/api/notifications/read', { method: 'POST', body: id ? { id } : {} }),
   reportContent: (targetType, targetId, reason) =>

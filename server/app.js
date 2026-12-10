@@ -22,6 +22,7 @@ import { createNotification, registerNotificationAndReportRoutes } from './notif
 import { registerBookmarkRoutes } from './bookmarks.js'
 import { registerGroupRoutes } from './groups/index.js'
 import { registerPeopleRoutes } from './people.js'
+import { registerAccountRoutes } from './account.js'
 import { registerMessagingRoutes } from './messaging.js'
 import { config } from './config.js'
 import {
@@ -968,6 +969,13 @@ export function createApp() {
   registerBookmarkRoutes(app, { route, requireAuth, writeLimiter })
   registerGroupRoutes(app, { route, requireAuth, writeLimiter })
   registerPeopleRoutes(app, { route, requireAuth, publicUser })
+  registerAccountRoutes(app, {
+    route,
+    requireAuth,
+    loginLimiter,
+    loadPrivateUser: async (id) =>
+      privateUser((await query(`SELECT ${USER_WITH_GOOGLE} FROM users WHERE id = $1`, [id])).rows[0]),
+  })
   registerMessagingRoutes(app, { route, requireAuth, writeLimiter, publicUser })
 
   // ---------- Posts ----------

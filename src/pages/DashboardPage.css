@@ -4491,6 +4491,47 @@
   background: #fef3f2;
 }
 
+/* ---------- Account settings (email change, delete account) ---------- */
+
+.account-settings {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.account-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.account-settings-hint {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--faint);
+}
+
+.account-danger {
+  padding: 0.75rem;
+  border: 1px solid rgba(180, 35, 24, 0.25);
+  border-radius: var(--radius);
+  background: #fffbfa;
+}
+
+.account-danger-button {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.account-danger-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ---------- Clickable Post Authors, Expert Pills & Scrollable Mobile Nav ---------- */
 
 .post-author-btn {

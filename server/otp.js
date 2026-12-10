@@ -19,15 +19,17 @@ function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase()
 }
 
-async function issueOtp({ email, purpose }) {
+// `userId` ties the code to one account (used for email changes): only that
+// account can redeem it, and its cooldown does not block anyone else.
+export async function issueOtp({ email, purpose, userId = null }) {
   const normalized = normalizeEmail(email)
 
   // Enforce 60-second resend cooldown
   const recent = await pool.query(
     `SELECT created_at FROM otp_codes
-     WHERE LOWER(email) = $1 AND purpose = $2
+     WHERE LOWER(email) = $1 AND purpose = $2 AND user_id IS NOT DISTINCT FROM $3
      ORDER BY created_at DESC LIMIT 1`,
-    [normalized, purpose],
+    [normalized, purpose, userId],
   )
   if (recent.rows.length > 0) {
     const elapsedSeconds = (Date.now() - new Date(recent.rows[0].created_at).getTime()) / 1000
@@ -44,16 +46,16 @@ async function issueOtp({ email, purpose }) {
   const codeHash = hashOtp(code)
 
   await pool.query(
-    `INSERT INTO otp_codes (email, purpose, code_hash, expires_at)
-     VALUES ($1, $2, $3, NOW() + ($4 || ' minutes')::interval)`,
-    [normalized, purpose, codeHash, String(OTP_TTL_MINUTES)],
+    `INSERT INTO otp_codes (email, purpose, code_hash, expires_at, user_id)
+     VALUES ($1, $2, $3, NOW() + ($4 || ' minutes')::interval, $5)`,
+    [normalized, purpose, codeHash, String(OTP_TTL_MINUTES), userId],
   )
 
   const delivery = await sendOtpEmail({ to: normalized, code, purpose })
   return { delivery, expiresInMinutes: OTP_TTL_MINUTES }
 }
 
-async function verifyOtpCode({ email, purpose, code }) {
+export async function verifyOtpCode({ email, purpose, code, userId = null }) {
   const normalized = normalizeEmail(email)
   const trimmedCode = String(code || '').trim()
 
@@ -66,9 +68,9 @@ async function verifyOtpCode({ email, purpose, code }) {
   const res = await pool.query(
     `SELECT id, code_hash, attempts, expires_at, consumed_at
      FROM otp_codes
-     WHERE LOWER(email) = $1 AND purpose = $2
+     WHERE LOWER(email) = $1 AND purpose = $2 AND user_id IS NOT DISTINCT FROM $3
      ORDER BY created_at DESC LIMIT 1`,
-    [normalized, purpose],
+    [normalized, purpose, userId],
   )
 
   if (res.rows.length === 0) {

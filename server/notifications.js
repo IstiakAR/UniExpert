@@ -40,24 +40,42 @@ async function reportTargetExists(targetType, targetId, viewerId) {
 }
 
 export function registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter }) {
+  // Newest first, `limit` at a time. Pass `before=<id>` (the oldest id shown)
+  // for the next, older page. The unread count covers all notifications.
   app.get('/api/notifications', requireAuth, route(async (req, res) => {
-    const { rows } = await pool.query(
-      `SELECT n.id, n.kind, n.subject_id, n.payload, n.read_at, n.created_at,
-              gm.status AS invite_status
-       FROM notifications n
-       LEFT JOIN group_members gm
-         ON n.kind = 'group_invite'
-        AND gm.group_id = n.subject_id
-        AND gm.user_id = n.user_id
-       WHERE n.user_id = $1
-       ORDER BY n.id DESC
-       LIMIT 25`,
-      [req.user.id],
-    )
-    const unreadCount = rows.filter((r) => !r.read_at).length
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 20))
+    const before = req.query.before ? parseId(req.query.before) : null
+    const params = [req.user.id, limit + 1]
+    let olderThan = ''
+    if (before) {
+      params.push(before)
+      olderThan = 'AND n.id < $3'
+    }
+    const [{ rows }, unread] = await Promise.all([
+      pool.query(
+        `SELECT n.id, n.kind, n.subject_id, n.payload, n.read_at, n.created_at,
+                gm.status AS invite_status
+         FROM notifications n
+         LEFT JOIN group_members gm
+           ON n.kind = 'group_invite'
+          AND gm.group_id = n.subject_id
+          AND gm.user_id = n.user_id
+         WHERE n.user_id = $1 ${olderThan}
+         ORDER BY n.id DESC
+         LIMIT $2`,
+        params,
+      ),
+      pool.query(
+        'SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL',
+        [req.user.id],
+      ),
+    ])
+    const hasMore = rows.length > limit
+    const page = hasMore ? rows.slice(0, limit) : rows
     res.json({
-      unreadCount,
-      notifications: rows.map((r) => ({
+      unreadCount: unread.rows[0].n,
+      hasMore,
+      notifications: page.map((r) => ({
         id: r.id,
         kind: r.kind,
         subjectId: r.subject_id,

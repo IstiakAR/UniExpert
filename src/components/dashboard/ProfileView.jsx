@@ -23,6 +23,7 @@ import {
   UserRoundCheck,
 } from 'lucide-react'
 import { api } from '../../lib/api'
+import AccountSettings from './AccountSettings'
 import Avatar from './Avatar'
 import Composer from './Composer'
 import EmptyState from './EmptyState'
@@ -267,6 +268,7 @@ export default function ProfileView({
   onRequestRoleChange,
   roleChangeRequest,
   onShareProfile,
+  onEmailChanged,
   onLinkGoogle,
   googleLinked = false,
   onOpenMentorship,
@@ -1260,6 +1262,7 @@ export default function ProfileView({
                 </button>
               </div>
             )}
+            <AccountSettings user={user} onEmailChanged={onEmailChanged} />
           </section>
         </aside>
       </div>

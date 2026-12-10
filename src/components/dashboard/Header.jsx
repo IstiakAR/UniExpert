@@ -26,6 +26,8 @@ export default function Header({
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [notificationsHasMore, setNotificationsHasMore] = useState(false)
+  const olderLoadedRef = useRef(false)
   const actionsRef = useRef(null)
   const searchRef = useRef(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -48,13 +50,34 @@ export default function Header({
     }
   }, [query])
 
+  // Refresh the newest page but keep any older pages already loaded.
   function refreshNotifications() {
     api.notifications()
       .then((res) => {
-        setNotifications(res.notifications || [])
+        const fresh = res.notifications || []
+        setNotifications((prev) => {
+          const oldest = fresh.length ? Math.min(...fresh.map((n) => Number(n.id))) : Infinity
+          return [...fresh, ...prev.filter((n) => Number(n.id) < oldest)]
+        })
+        // Once older pages are loaded, "load older" depends on those, not on
+        // the newest page.
+        if (!olderLoadedRef.current) setNotificationsHasMore(Boolean(res.hasMore))
         setUnreadCount(res.unreadCount || 0)
       })
       .catch(() => {})
+  }
+
+  async function loadOlderNotifications() {
+    const last = notifications[notifications.length - 1]
+    if (!last) return
+    const res = await api.notifications({ before: last.id })
+    olderLoadedRef.current = true
+    setNotifications((prev) => {
+      const seen = new Set(prev.map((n) => String(n.id)))
+      return [...prev, ...(res.notifications || []).filter((n) => !seen.has(String(n.id)))]
+    })
+    setNotificationsHasMore(Boolean(res.hasMore))
+    setUnreadCount(res.unreadCount || 0)
   }
 
   // Poll so invitations show up without a reload; refresh at once when
@@ -242,6 +265,14 @@ export default function Header({
                 notifications={notifications}
                 unreadCount={unreadCount}
                 onRefresh={refreshNotifications}
+                hasMore={notificationsHasMore}
+                onLoadMore={loadOlderNotifications}
+                onMarkedRead={(id) => {
+                  const now = new Date().toISOString()
+                  setNotifications((prev) =>
+                    prev.map((n) => (!n.readAt && (id === null || String(n.id) === String(id)) ? { ...n, readAt: now } : n)),
+                  )
+                }}
                 onClose={() => setNotificationsOpen(false)}
                 onNavigate={onNavigate}
               />

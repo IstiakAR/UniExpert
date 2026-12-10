@@ -536,6 +536,7 @@ export default function DashboardPage({
               onRequestRoleChange={handleRoleChangeRequest}
               roleChangeRequest={roleChangeRequest}
               onShareProfile={handleShareProfile}
+              onEmailChanged={(next) => next && setProfile(next)}
               onOpenMentorship={() => openView('mentorship')}
               onLinkGoogle={() => window.location.assign('/api/auth/google/start')}
               googleLinked={Boolean(profile.googleLinked)}

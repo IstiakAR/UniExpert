@@ -192,6 +192,29 @@
   color: var(--faint);
 }
 
+.notif-load-more {
+  flex: none;
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--purple);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.notif-load-more:hover:not(:disabled) {
+  background: var(--purple-soft);
+}
+
+.notif-load-more:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
 .notif-empty {
   display: flex;
   flex-direction: column;

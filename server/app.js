@@ -1237,6 +1237,13 @@ export function createApp() {
       [req.user.id, expertId, message],
     )
 
+    await createNotification({
+      userId: expertId,
+      kind: 'mentorship_request',
+      subjectId: rows[0].id,
+      payload: { actorName: req.user.name },
+    })
+
     res.status(201).json({
       request: shapeRequest(await requestRow(rows[0].id)),
     })
@@ -1267,6 +1274,14 @@ export function createApp() {
       status,
       row.id,
     ])
+    if (row.student_id !== req.user.id) {
+      await createNotification({
+        userId: row.student_id,
+        kind: 'mentorship_response',
+        subjectId: row.id,
+        payload: { actorName: req.user.name, status },
+      })
+    }
     res.json({ request: shapeRequest(await requestRow(row.id)) })
   }))
 

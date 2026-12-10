@@ -142,6 +142,46 @@ export function registerHelpRoutes(app, { route, requireAuth, writeLimiter }) {
       )
     }
 
+    if (targetExpertId && targetExpertId !== req.user.id) {
+      await createNotification({
+        userId: targetExpertId,
+        kind: 'help_new_question',
+        subjectId: question.id,
+        payload: { actorName: req.user.name, title: question.title },
+      })
+    } else {
+      const matched = await pool.query(
+        `SELECT DISTINCT u.id
+         FROM users u
+         LEFT JOIN user_expertise_tags uet ON uet.user_id = u.id AND uet.status = 'verified'
+         LEFT JOIN help_question_tags hqt ON hqt.question_id = $1 AND hqt.tag_id = uet.tag_id
+         WHERE u.id <> $2
+           AND u.status = 'verified'
+           AND u.role IN ('alumni', 'expert', 'faculty')
+           AND (
+             hqt.tag_id IS NOT NULL
+             OR EXISTS (
+               SELECT 1 FROM help_question_tags h2
+               JOIN tags t2 ON t2.id = h2.tag_id
+               WHERE h2.question_id = $1
+                 AND POSITION(t2.slug IN LOWER(COALESCE(u.expertise, ''))) > 0
+             )
+           )
+         LIMIT 10`,
+        [question.id, req.user.id],
+      )
+      await Promise.all(
+        matched.rows.map((r) =>
+          createNotification({
+            userId: r.id,
+            kind: 'help_new_question',
+            subjectId: question.id,
+            payload: { actorName: req.user.name, title: question.title },
+          }),
+        ),
+      )
+    }
+
     const [hydrated] = await hydrateQuestions([
       { ...question, author_name: req.user.name, author_role: req.user.role },
     ])

@@ -56,6 +56,30 @@ export function describeNotification(n) {
         text: <>replied to your post</>,
         view: 'home',
       }
+    case 'mentorship_request':
+      return {
+        icon: HeartHandshake,
+        tone: 'purple',
+        actor: actor || 'A student',
+        text: <>sent you a mentorship request</>,
+        view: 'mentorship',
+      }
+    case 'mentorship_response':
+      return {
+        icon: p.status === 'accepted' ? UserCheck : UserX,
+        tone: p.status === 'accepted' ? 'green' : 'grey',
+        actor: actor || 'Your mentor',
+        text: <><b>{p.status || 'updated'}</b> your mentorship request</>,
+        view: 'mentorship',
+      }
+    case 'help_new_question':
+      return {
+        icon: MessageCircle,
+        tone: 'purple',
+        actor: actor || 'Someone',
+        text: <>asked a help question: <b>{p.title || 'New question'}</b></>,
+        view: 'help',
+      }
     case 'help_answer':
       return {
         icon: MessageCircle,

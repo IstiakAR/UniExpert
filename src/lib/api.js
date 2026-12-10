@@ -82,6 +82,8 @@ export const api = {
   createComment: (id, body) =>
     request(`/api/posts/${id}/comments`, { method: 'POST', body: { body } }),
   deletePost: (id) => request(`/api/posts/${id}`, { method: 'DELETE' }),
+  bookmarks: () => request('/api/bookmarks'),
+  toggleBookmark: (postId) => request(`/api/bookmarks/${postId}`, { method: 'POST' }),
 
   myRoleChangeRequest: () => request('/api/role-change-requests/mine'),
   createRoleChangeRequest: (requestedRole, evidence) =>

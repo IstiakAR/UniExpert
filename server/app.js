@@ -19,6 +19,7 @@ import { registerOtpRoutes } from './otp.js'
 import { attachTagsToPost, cleanTagList, DOMAIN_IDS, registerTagRoutes } from './tags.js'
 import { registerHelpRoutes } from './help.js'
 import { createNotification, registerNotificationAndReportRoutes } from './notifications.js'
+import { registerBookmarkRoutes } from './bookmarks.js'
 import { registerGroupRoutes } from './groups/index.js'
 import { registerPeopleRoutes } from './people.js'
 import { registerMessagingRoutes } from './messaging.js'
@@ -906,6 +907,7 @@ export function createApp() {
 
   registerHelpRoutes(app, { route, requireAuth, writeLimiter })
   registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter })
+  registerBookmarkRoutes(app, { route, requireAuth, writeLimiter })
   registerGroupRoutes(app, { route, requireAuth, writeLimiter })
   registerPeopleRoutes(app, { route, requireAuth, publicUser })
   registerMessagingRoutes(app, { route, requireAuth, writeLimiter, publicUser })

@@ -73,12 +73,18 @@ export default function DashboardPage({
 
   useEffect(() => {
     let alive = true
-    Promise.all([api.stats(), api.posts(), api.followedTags().catch(() => ({ slugs: [] }))])
-      .then(([statsData, postsData, followedData]) => {
+    Promise.all([
+      api.stats(),
+      api.posts(),
+      api.followedTags().catch(() => ({ slugs: [] })),
+      api.bookmarks().catch(() => null),
+    ])
+      .then(([statsData, postsData, followedData, bookmarksData]) => {
         if (!alive) return
         setStats(statsData)
         setPosts(postsData.posts)
         setFollowedTags(followedData?.slugs || [])
+        if (bookmarksData?.postIds) setBookmarks(bookmarksData.postIds)
         const postMatch = /^#post-(\d+)$/.exec(window.location.hash)
         if (postMatch) {
           const targetId = Number(postMatch[1])
@@ -274,12 +280,17 @@ export default function DashboardPage({
     }
   }
 
-  function handleBookmark(id) {
-    setBookmarks((prev) => {
-      const saved = prev.includes(id)
-      setNotice(saved ? 'Removed from bookmarks.' : 'Saved to bookmarks.')
-      return saved ? prev.filter((item) => item !== id) : [...prev, id]
-    })
+  async function handleBookmark(id) {
+    const wasSaved = bookmarks.includes(id)
+    setBookmarks((prev) => (wasSaved ? prev.filter((item) => item !== id) : [id, ...prev]))
+    setNotice(wasSaved ? 'Removed from bookmarks.' : 'Saved to bookmarks.')
+    try {
+      const data = await api.toggleBookmark(id)
+      if (Array.isArray(data?.postIds)) setBookmarks(data.postIds)
+    } catch (err) {
+      setBookmarks((prev) => (wasSaved ? [id, ...prev] : prev.filter((item) => item !== id)))
+      setNotice(err.message)
+    }
   }
 
   async function handleShare(post) {

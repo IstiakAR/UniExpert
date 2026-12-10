@@ -926,7 +926,7 @@ export default function ProfileView({
                       From
                       <input
                         type="time"
-                        step="900"
+                        step="60"
                         value={mentorshipSettings.startTime}
                         max={mentorshipSettings.endTime || undefined}
                         onChange={(event) => updateMentorship('startTime', event.target.value)}
@@ -937,7 +937,7 @@ export default function ProfileView({
                       Until
                       <input
                         type="time"
-                        step="900"
+                        step="60"
                         value={mentorshipSettings.endTime}
                         min={mentorshipSettings.startTime || undefined}
                         onChange={(event) => updateMentorship('endTime', event.target.value)}

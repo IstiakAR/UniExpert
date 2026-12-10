@@ -265,3 +265,68 @@
     margin-left: 0;
   }
 }
+
+/* ---------- Professional 3D Depth & Smooth Hover Polish (PeopleView) ---------- */
+
+.people-grid {
+  perspective: 1100px;
+}
+
+.people-card,
+.people-profile-section,
+.people-profile-head {
+  transition:
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.45s ease;
+  will-change: transform;
+}
+
+.people-card:hover {
+  transform: perspective(900px) rotateX(2deg) translateY(-5px);
+  box-shadow: 0 20px 38px rgba(24, 14, 48, 0.13), 0 0 0 1px rgba(124, 58, 237, 0.22);
+  border-color: rgba(124, 58, 237, 0.38);
+}
+
+.people-profile-section:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 32px rgba(24, 14, 48, 0.1);
+  border-color: rgba(124, 58, 237, 0.28);
+}
+
+.people-role-tabs button,
+.people-card-action,
+.people-back,
+.people-message {
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.people-role-tabs button:hover,
+.people-card-action:hover,
+.people-back:hover,
+.people-message:hover {
+  transform: translateY(-2px);
+}
+
+.people-details > div,
+.people-history-list li {
+  border-radius: 0.75rem;
+  transition: transform 0.38s ease, background-color 0.38s ease;
+}
+
+.people-details > div:hover,
+.people-history-list li:hover {
+  transform: translateX(3px);
+  background: rgba(124, 58, 237, 0.045);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .people-card:hover,
+  .people-profile-section:hover {
+    transform: none;
+  }
+}

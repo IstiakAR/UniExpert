@@ -4536,3 +4536,49 @@
   gap: 0.35rem;
   padding: 0.15rem 0.25rem;
 }
+
+/* ---------- Subtle 3D Card Depth & Professional Hover Across Dashboard ---------- */
+
+.dash .mentor-grid,
+.dash .group-grid {
+  perspective: 1100px;
+}
+
+.dash .mentor-card:hover,
+.dash .group-card:hover,
+.dash .help-question-card:hover {
+  transform: perspective(950px) rotateX(1.8deg) translateY(-4px);
+  box-shadow: 0 20px 40px rgba(24, 14, 48, 0.13), 0 0 0 1px rgba(124, 58, 237, 0.22);
+}
+
+.dash .help-answer,
+.dash .messenger-bubble {
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.38s ease, border-color 0.38s ease;
+}
+
+.dash .help-answer:hover {
+  transform: translateY(-2px);
+  border-color: rgba(124, 58, 237, 0.28);
+  box-shadow: 0 10px 22px rgba(24, 14, 48, 0.07);
+}
+
+.dash .messenger-bubble:hover {
+  transform: translateY(-1.5px);
+}
+
+.floating-dock-wrap {
+  perspective: 900px;
+}
+
+.floating-dock:hover {
+  transform: perspective(900px) rotateX(3deg) translateY(-3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash .mentor-card:hover,
+  .dash .group-card:hover,
+  .dash .help-question-card:hover,
+  .floating-dock:hover {
+    transform: none;
+  }
+}

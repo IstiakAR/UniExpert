@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   Bookmark,
+  Contact,
   GraduationCap,
   HelpCircle,
   Home,
@@ -12,6 +13,7 @@ import {
 const DOCK_ITEMS = [
   { id: 'home', label: 'Home Feed', icon: Home },
   { id: 'help', label: 'Ask & Help Inbox', icon: HelpCircle },
+  { id: 'people', label: 'People Directory', icon: Contact },
   { id: 'mentorship', label: 'Experts & Mentors', icon: GraduationCap },
   { id: 'groups', label: 'Campus Groups', icon: Users },
   { id: 'messages', label: 'Messages', icon: MessageSquare },

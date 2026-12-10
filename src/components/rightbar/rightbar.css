@@ -189,3 +189,34 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- Smooth Hover Polish (RightSidebar) ---------- */
+
+.trend-item,
+.rail-invite-banner,
+.rail-action,
+.rail-group-links > *,
+.rail-mentor-list > * {
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    box-shadow 0.38s ease;
+}
+
+.trend-item:hover,
+.rail-group-links > *:hover,
+.rail-mentor-list > *:hover {
+  transform: translateX(4px);
+  background: rgba(124, 58, 237, 0.05);
+  border-radius: 0.7rem;
+}
+
+.rail-invite-banner:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px rgba(124, 58, 237, 0.14);
+}
+
+.rail-action:hover {
+  transform: translateY(-1.5px);
+}

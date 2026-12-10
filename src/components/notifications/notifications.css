@@ -222,3 +222,25 @@
   line-height: 1.5;
   color: var(--faint);
 }
+
+/* ---------- Smooth Hover Polish (Notifications) ---------- */
+
+.notif-item,
+.notif-tabs button,
+.notif-text-button {
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.32s ease,
+    border-color 0.32s ease,
+    color 0.3s ease;
+}
+
+.notif-item:hover {
+  transform: translateX(3px);
+  background: rgba(124, 58, 237, 0.06);
+}
+
+.notif-tabs button:hover,
+.notif-text-button:hover {
+  transform: translateY(-1.5px);
+}

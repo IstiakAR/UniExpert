@@ -43,6 +43,8 @@ export default function DashboardPage({
   const [followedTags, setFollowedTags] = useState([])
   const [stats, setStats] = useState(null)
   const [posts, setPosts] = useState([])
+  const [hasMorePosts, setHasMorePosts] = useState(false)
+  const [loadingMorePosts, setLoadingMorePosts] = useState(false)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [activeTagSlug, setActiveTagSlug] = useState('')
@@ -83,6 +85,7 @@ export default function DashboardPage({
         if (!alive) return
         setStats(statsData)
         setPosts(postsData.posts)
+        setHasMorePosts(Boolean(postsData.hasMore))
         setFollowedTags(followedData?.slugs || [])
         if (bookmarksData?.postIds) setBookmarks(bookmarksData.postIds)
         const postMatch = /^#post-(\d+)$/.exec(window.location.hash)
@@ -115,6 +118,24 @@ export default function DashboardPage({
       .catch(() => { if (alive) setRoleChangeRequest(null) })
     return () => { alive = false }
   }, [view, profile.id])
+
+  async function loadMorePosts() {
+    if (loadingMorePosts || !hasMorePosts) return
+    setLoadingMorePosts(true)
+    try {
+      const data = await api.posts(25, posts.length)
+      setPosts((prev) => {
+        const seen = new Set(prev.map((p) => p.id))
+        const next = (data.posts || []).filter((p) => !seen.has(p.id))
+        return [...prev, ...next]
+      })
+      setHasMorePosts(Boolean(data.hasMore))
+    } catch (err) {
+      setNotice(err.message)
+    } finally {
+      setLoadingMorePosts(false)
+    }
+  }
 
   function reload() {
     setLoading(true)
@@ -505,6 +526,9 @@ export default function DashboardPage({
               interests={interestFeedActive ? interests : []}
               followedTags={interestFeedActive ? followedTags : []}
               sort={sort}
+              hasMore={hasMorePosts}
+              loadingMore={loadingMorePosts}
+              onLoadMore={loadMorePosts}
               onSort={setSort}
               onCreate={handleCreatePost}
             />

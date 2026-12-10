@@ -27,7 +27,9 @@ function shapePost(row) {
 // Without `groupId` this is the campus feed, which never includes group
 // posts. With it, only that group's posts are returned; callers must check
 // membership first.
-export async function listPosts(viewerId, { groupId = null, authorId = null } = {}) {
+export async function listPosts(viewerId, { groupId = null, authorId = null, limit = 50, offset = 0 } = {}) {
+  const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 50))
+  const safeOffset = Math.max(0, Number.parseInt(offset, 10) || 0)
   const params = [viewerId ?? -1]
   const filters = ['posts.deleted_at IS NULL']
   if (groupId) {
@@ -60,7 +62,7 @@ export async function listPosts(viewerId, { groupId = null, authorId = null } = 
      JOIN users ON users.id = posts.author_id
      WHERE ${filters.join(' AND ')}
      ORDER BY posts.id DESC
-     LIMIT 50`,
+     LIMIT ${safeLimit} OFFSET ${safeOffset}`,
     params,
   )
   return rows.map(shapePost)

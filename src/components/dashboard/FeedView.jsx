@@ -32,6 +32,9 @@ export default function FeedView({
   sort,
   openThreadId,
   bookmarkedIds,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onSort,
   onCreate,
   onLike,
@@ -207,6 +210,18 @@ export default function FeedView({
               onOpenThreadChange={onOpenThreadChange}
             />
           ))}
+          {hasMore && onLoadMore && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.85rem' }}>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={onLoadMore}
+                disabled={loadingMore}
+              >
+                {loadingMore ? 'Loading more…' : 'Load more posts'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

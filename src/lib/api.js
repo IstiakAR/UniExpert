@@ -69,7 +69,8 @@ export const api = {
   tagPage: (slug) => request(`/api/tags/${encodeURIComponent(slug)}`),
   toggleTagFollow: (slug) =>
     request(`/api/tags/${encodeURIComponent(slug)}/follow`, { method: 'POST' }),
-  posts: () => request('/api/posts'),
+  posts: (limit = 25, offset = 0) => request(`/api/posts?limit=${limit}&offset=${offset}`),
+  globalSearch: (q) => request(`/api/search?q=${encodeURIComponent(q)}`),
   createPost: (body, tag, media = [], domain = null, tags = []) =>
     request('/api/posts', {
       method: 'POST',

@@ -915,7 +915,61 @@ export function createApp() {
   // ---------- Posts ----------
 
   app.get('/api/posts', route(async (req, res) => {
-    res.json({ posts: await listPosts(req.user?.id) })
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 25))
+    const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0)
+    const rows = await listPosts(req.user?.id, { limit: limit + 1, offset })
+    const hasMore = rows.length > limit
+    res.json({
+      posts: hasMore ? rows.slice(0, limit) : rows,
+      hasMore,
+      nextOffset: hasMore ? offset + limit : null,
+    })
+  }))
+
+  app.get('/api/search', route(async (req, res) => {
+    const q = asString(req.query.q).trim().toLowerCase()
+    if (q.length < 2) {
+      return res.json({ posts: [], questions: [], tags: [], people: [] })
+    }
+    const like = `%${q}%`
+    const [postsRes, questionsRes, tagsRes, peopleRes] = await Promise.all([
+      query(
+        `SELECT p.id, p.body, p.tag, p.domain, p.created_at, u.name AS author_name
+         FROM posts p
+         JOIN users u ON u.id = p.author_id
+         WHERE p.deleted_at IS NULL AND p.group_id IS NULL
+           AND (LOWER(p.body) LIKE $1 OR LOWER(COALESCE(p.tag, '')) LIKE $1 OR LOWER(u.name) LIKE $1)
+         ORDER BY p.id DESC LIMIT 10`,
+        [like],
+      ),
+      query(
+        `SELECT id, title, domain, status, created_at
+         FROM help_questions
+         WHERE LOWER(title) LIKE $1 OR LOWER(description) LIKE $1
+         ORDER BY id DESC LIMIT 10`,
+        [like],
+      ),
+      query(
+        `SELECT id, slug, label, domain, status
+         FROM tags
+         WHERE LOWER(slug) LIKE $1 OR LOWER(label) LIKE $1
+         ORDER BY slug ASC LIMIT 10`,
+        [like],
+      ),
+      query(
+        `SELECT id, name, role, department, headline, campus
+         FROM users
+         WHERE role <> 'admin' AND (LOWER(name) LIKE $1 OR LOWER(COALESCE(department, '')) LIKE $1 OR LOWER(COALESCE(headline, '')) LIKE $1)
+         ORDER BY name ASC LIMIT 10`,
+        [like],
+      ),
+    ])
+    res.json({
+      posts: postsRes.rows,
+      questions: questionsRes.rows,
+      tags: tagsRes.rows,
+      people: peopleRes.rows,
+    })
   }))
 
   app.post('/api/posts', writeLimiter, requireAuth, route(async (req, res) => {

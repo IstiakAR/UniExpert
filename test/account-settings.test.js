@@ -1,10 +1,14 @@
+// Throwaway database bootstrap. Must stay the first import: it points
+// DATABASE_URL at a fresh local database before any server module loads, so
+// a run with a hosted DATABASE_URL in .env never writes to it.
+import '../scripts/test-db.js'
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 
 process.env.RATE_LIMIT_DISABLED = '1'
 
 const { createApp } = await import('../server/app.js')
-const { migrate, pool } = await import('../server/db.js')
+const { migrate } = await import('../server/db.js')
 
 let server
 let baseUrl
@@ -19,7 +23,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve))
-  await pool.end()
 })
 
 async function jsonReq(path, { method = 'GET', body, cookie } = {}) {

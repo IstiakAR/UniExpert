@@ -136,16 +136,16 @@ export async function seed() {
     if (again.rows[0].count > 0) return false
 
     const people = [
-      ['Dr. Naila Rahman', 'naila@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Faculty, Department of Computer Science', 'Machine Learning, Research, Thesis', 'verified'],
-      ['Marcus Reid', 'marcus@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Design lead, campus tech club', 'Design, Figma, Product', 'verified'],
-      ['Priya Nair', 'priya@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Backend engineer, Dhaka', 'Node.js, Systems, Interviews', 'verified'],
-      ['Tom Whitfield', 'tom@du.ac.bd', demo, 'expert', 'University of Dhaka', 'PhD candidate, Economics', 'Economics, Data Analysis', 'verified'],
-      ['Sara Ortiz', 'sara@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Public health researcher, DU', 'Medicine, Research, Admissions', 'verified'],
-      ['Jonas Berg', 'jonas@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Founder, student startup', 'Entrepreneurship, Fundraising', 'verified'],
-      ['Alex Rivera', 'alex@du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE junior · study group organizer', null, 'verified'],
-      ['Maya Chen', 'maya@du.ac.bd', demo, 'student', 'University of Dhaka', 'Design + HCI, class of 2027', null, 'verified'],
-      ['Dan Osei', 'dan@du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE senior, backend curious', null, 'verified'],
-      ['Ife Adeyemi', 'ife@du.ac.bd', demo, 'expert', 'University of Dhaka', 'Data scientist, Dhaka', 'Data Science, SQL, Careers', 'pending'],
+      ['Dr. Farhana Yasmin', 'farhana.yasmin@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'Faculty, Department of Computer Science', 'Machine Learning, Research, Thesis', 'verified'],
+      ['Tanvir Hasan', 'tanvir.hasan@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'Design lead, campus tech club', 'Design, Figma, Product', 'verified'],
+      ['Rifat Chowdhury', 'rifat.chowdhury@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'Backend engineer, Dhaka', 'Node.js, Systems, Interviews', 'verified'],
+      ['Shahriar Kabir', 'shahriar.kabir@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'PhD candidate, Economics', 'Economics, Data Analysis', 'verified'],
+      ['Dr. Sabrina Haque', 'sabrina.haque@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'Public health researcher, DU', 'Medicine, Research, Admissions', 'verified'],
+      ['Imran Hossain', 'imran.hossain@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'Founder, student startup', 'Entrepreneurship, Fundraising', 'verified'],
+      ['Arif Hossain', 'arif.hossain@demo.du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE junior · study group organizer', null, 'verified'],
+      ['Maliha Rahman', 'maliha.rahman@demo.du.ac.bd', demo, 'student', 'University of Dhaka', 'Design + HCI, class of 2027', null, 'verified'],
+      ['Sajid Alam', 'sajid.alam@demo.du.ac.bd', demo, 'student', 'University of Dhaka', 'CSE senior, backend curious', null, 'verified'],
+      ['Nafis Iqbal', 'nafis.iqbal@demo.du.ac.bd', demo, 'expert', 'University of Dhaka', 'Data scientist, Dhaka', 'Data Science, SQL, Careers', 'pending'],
     ]
 
     const ids = {}
@@ -160,14 +160,14 @@ export async function seed() {
     }
 
     const posts = [
-      ['naila@du.ac.bd', 'Office hours are open this Friday at the CSE department — bring a paper you want to tear apart. First-years very welcome.', 'Research'],
-      ['marcus@du.ac.bd', 'Portfolio review thread: drop a link and I will give you three concrete fixes, no fluff.', 'Design'],
-      ['priya@du.ac.bd', 'Interviewed 40 new grads this quarter. The thing that separates offers: you can explain a tradeoff you chose.', 'Careers'],
-      ['alex@du.ac.bd', 'Anyone else taking CSE 311 this semester and want to form a study group? Thinking Thursday afternoons at the central library.', 'Study Group'],
-      ['tom@du.ac.bd', 'Reminder that the economics seminar series is open to students — the causal inference session is the one to catch.', 'Events'],
-      ['jonas@du.ac.bd', 'Internship openings at a Dhaka product studio — reply if you want the application link.', 'Internships'],
-      ['priya@du.ac.bd', 'Hiring: junior backend role at a DU alumni startup. Send your CV and a project you are proud of.', 'Jobs'],
-      ['maya@du.ac.bd', 'Best quiet spots on campus before finals? The central library is getting packed by 10am.', 'General'],
+      ['farhana.yasmin@demo.du.ac.bd', 'Office hours are open this Friday at the CSE department — bring a paper you want to tear apart. First-years very welcome.', 'Research'],
+      ['tanvir.hasan@demo.du.ac.bd', 'Portfolio review thread: drop a link and I will give you three concrete fixes, no fluff.', 'Design'],
+      ['rifat.chowdhury@demo.du.ac.bd', 'Interviewed 40 new grads this quarter. The thing that separates offers: you can explain a tradeoff you chose.', 'Careers'],
+      ['arif.hossain@demo.du.ac.bd', 'Anyone else taking CSE 311 this semester and want to form a study group? Thinking Thursday afternoons at the central library.', 'Study Group'],
+      ['shahriar.kabir@demo.du.ac.bd', 'Reminder that the economics seminar series is open to students — the causal inference session is the one to catch.', 'Events'],
+      ['imran.hossain@demo.du.ac.bd', 'Internship openings at a Dhaka product studio — reply if you want the application link.', 'Internships'],
+      ['rifat.chowdhury@demo.du.ac.bd', 'Hiring: junior backend role at a DU alumni startup. Send your CV and a project you are proud of.', 'Jobs'],
+      ['maliha.rahman@demo.du.ac.bd', 'Best quiet spots on campus before finals? The central library is getting packed by 10am.', 'General'],
     ]
 
     const postIds = []
@@ -180,9 +180,9 @@ export async function seed() {
     }
 
     const likes = [
-      [0, 'maya@du.ac.bd'],
-      [2, 'dan@du.ac.bd'],
-      [2, 'alex@du.ac.bd'],
+      [0, 'maliha.rahman@demo.du.ac.bd'],
+      [2, 'sajid.alam@demo.du.ac.bd'],
+      [2, 'arif.hossain@demo.du.ac.bd'],
     ]
     for (const [index, email] of likes) {
       await client.query(

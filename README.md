@@ -102,9 +102,13 @@ and the role cannot create databases, run step 4 manually.
 
 ## Demo accounts
 
-| Role    | Email               | Password     | Where to sign in |
-| ------- | ------------------- | ------------ | ---------------- |
-| Student | alex@du.ac.bd       | campus1234   | `/`              |
+| Role    | Email                          | Password     | Where to sign in |
+| ------- | ------------------------------ | ------------ | ---------------- |
+| Student | arif.hossain@demo.du.ac.bd     | campus1234   | `/`              |
+
+Every seeded person uses `@demo.du.ac.bd` with the password `campus1234`.
+The reserved domain keeps demo rows from colliding with a real `@du.ac.bd`
+sign-in, so they are safe to delete once you have real users.
 
 Demo data is only seeded outside production. The login page no longer fills a
 demo account for you; use the form, or the Google button when it is configured.

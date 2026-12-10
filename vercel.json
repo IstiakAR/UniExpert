@@ -24,6 +24,10 @@
       "destination": "/admin/index.html"
     },
     {
+      "source": "/admin/",
+      "destination": "/admin/index.html"
+    },
+    {
       "source": "/admin/:path*",
       "destination": "/admin/index.html"
     },
@@ -70,6 +74,13 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/admin",
+      "destination": "/admin/",
+      "permanent": false
     }
   ]
 }

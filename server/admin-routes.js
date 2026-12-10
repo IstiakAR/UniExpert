@@ -829,6 +829,17 @@ export function attachAdminStatic(app) {
     next()
   })
 
+  // The console's HTML uses relative asset paths (./app.js), which resolve
+  // against /admin/ rather than /admin. Redirect the bare path so the browser
+  // never asks the member app for /app.js.
+  app.get('/admin', (req, res, next) => {
+    if (req.path !== '/admin') return next()
+    const query = req.originalUrl.includes('?')
+      ? req.originalUrl.slice(req.originalUrl.indexOf('?'))
+      : ''
+    res.redirect(301, `/admin/${query}`)
+  })
+
   app.use('/admin', express.static(distDir, { index: false }))
   app.get(/^\/admin(\/.*)?$/, (req, res, next) => {
     // API paths must never fall through to the single-page shell.

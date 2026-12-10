@@ -9,6 +9,7 @@ import { DOMAIN_OPTIONS } from './shared'
 export default function TagView({
   slug,
   user,
+  term = '',
   bookmarkedIds,
   onBack,
   onLike,
@@ -16,6 +17,7 @@ export default function TagView({
   onBookmark,
   onShare,
   onOpenTag,
+  onOpenPerson,
 }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -64,7 +66,40 @@ export default function TagView({
     }
   }
 
+  async function handleTagLike(postId) {
+    const updated = await onLike(postId)
+    if (updated) {
+      const changed = updated.find((p) => p.id === postId)
+      if (changed) {
+        setData((prev) => prev ? { ...prev, posts: prev.posts.map((p) => (p.id === postId ? changed : p)) } : prev)
+        return updated
+      }
+    }
+    setData((prev) => prev ? {
+      ...prev,
+      posts: prev.posts.map((p) => {
+        if (p.id !== postId) return p
+        const liked = !p.liked
+        return { ...p, liked, likes: Math.max(0, (p.likes || 0) + (liked ? 1 : -1)) }
+      }),
+    } : prev)
+    return updated
+  }
+
+  async function handleTagComment(postId, body) {
+    const comments = await onComment(postId, body)
+    setData((prev) => prev ? {
+      ...prev,
+      posts: prev.posts.map((p) => (p.id === postId ? { ...p, commentCount: comments.length } : p)),
+    } : prev)
+    return comments
+  }
+
   const domainObj = DOMAIN_OPTIONS.find((d) => d.id === data?.tag?.domain)
+  const needle = term.trim().toLowerCase()
+  const filteredPosts = (data?.posts || []).filter((post) =>
+    !needle || [post.body, post.author?.name, post.tag].filter(Boolean).some((f) => f.toLowerCase().includes(needle))
+  )
 
   return (
     <div className="content-column">
@@ -83,7 +118,7 @@ export default function TagView({
         <EmptyState
           icon={Hash}
           title={`Tag #${slug} not found`}
-          body={error || 'This tag has not been created yet.'}
+          message={error || 'This tag has not been created yet.'}
         />
       ) : (
         <>
@@ -126,7 +161,12 @@ export default function TagView({
               </div>
               <div className="tag-experts-grid">
                 {data.experts.map((expert) => (
-                  <div className="tag-expert-pill" key={expert.id}>
+                  <button
+                    type="button"
+                    className="tag-expert-pill"
+                    key={expert.id}
+                    onClick={() => onOpenPerson?.(expert.id)}
+                  >
                     <Avatar name={expert.name} size="xs" />
                     <div>
                       <strong>
@@ -134,33 +174,34 @@ export default function TagView({
                       </strong>
                       <span>{expert.headline || expert.campus}</span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </section>
           )}
 
-          {data.posts.length ? (
+          {filteredPosts.length ? (
             <div className="post-list">
-              {data.posts.map((post) => (
+              {filteredPosts.map((post) => (
                 <PostCard
                   key={post.id}
                   post={post}
                   user={user}
                   bookmarked={bookmarkedIds.includes(post.id)}
-                  onLike={onLike}
-                  onComment={onComment}
+                  onLike={handleTagLike}
+                  onComment={handleTagComment}
                   onBookmark={onBookmark}
                   onShare={onShare}
                   onOpenTag={onOpenTag}
+                  onOpenPerson={onOpenPerson}
                 />
               ))}
             </div>
           ) : (
             <EmptyState
               icon={Hash}
-              title={`No posts tagged ${data.tag.label} yet`}
-              body="Be the first to share a post with this tag!"
+              title={needle ? 'No matching posts' : `No posts tagged ${data.tag.label} yet`}
+              message={needle ? `Nothing matches "${term.trim()}" in ${data.tag.label}.` : 'Be the first to share a post with this tag!'}
             />
           )}
         </>

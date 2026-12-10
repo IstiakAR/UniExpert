@@ -24,7 +24,7 @@ function StatusPill({ status }) {
   return <span className={`help-status help-status--${status}`}>{label}</span>
 }
 
-export default function HelpView() {
+export default function HelpView({ term = '' }) {
   const [tab, setTab] = useState('ask')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -164,6 +164,14 @@ export default function HelpView() {
     setNotice('Marked as Solved!')
     loadQuestions()
   }
+
+  const needle = term.trim().toLowerCase()
+  const visibleMine = myQuestions.filter((q) =>
+    !needle || [q.title, q.description, ...(q.tags || [])].some((f) => String(f).toLowerCase().includes(needle))
+  )
+  const visibleInbox = inbox.questions.filter((q) =>
+    !needle || [q.title, q.description, q.author?.name, ...(q.tags || [])].some((f) => String(f).toLowerCase().includes(needle))
+  )
 
   return (
     <div className="content-column">
@@ -324,7 +332,7 @@ export default function HelpView() {
       )}
 
       {tab === 'mine' && (
-        myQuestions.length === 0 ? (
+        visibleMine.length === 0 ? (
           <EmptyState
             icon={HelpCircle}
             title="No questions asked yet"
@@ -332,7 +340,7 @@ export default function HelpView() {
           />
         ) : (
           <div className="help-question-list">
-            {myQuestions.map((q) => (
+            {visibleMine.map((q) => (
               <article className="rail-card help-question-card" key={q.id}>
                 <div className="help-q-top">
                   <div>
@@ -392,7 +400,7 @@ export default function HelpView() {
       )}
 
       {tab === 'inbox' && inbox.eligible && (
-        inbox.questions.length === 0 ? (
+        visibleInbox.length === 0 ? (
           <EmptyState
             icon={Inbox}
             title="Your Help Inbox is clear"
@@ -400,7 +408,7 @@ export default function HelpView() {
           />
         ) : (
           <div className="help-question-list">
-            {inbox.questions.map((q) => (
+            {visibleInbox.map((q) => (
               <article className="rail-card help-question-card" key={q.id}>
                 <div className="help-q-top">
                   <div>

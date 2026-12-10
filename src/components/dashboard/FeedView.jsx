@@ -28,6 +28,7 @@ export default function FeedView({
   feedMode = 'for-you',
   onFeedMode,
   interests = [],
+  followedTags = [],
   sort,
   openThreadId,
   bookmarkedIds,
@@ -38,16 +39,17 @@ export default function FeedView({
   onBookmark,
   onShare,
   onOpenTag,
+  onOpenPerson,
   onReport,
   onOpenThreadChange,
 }) {
   const activeCategory = CATEGORIES.find((item) => item.id === category)
   const sortedPosts = sortPosts(posts, sort)
-  const visiblePosts = interests.length
+  const visiblePosts = (interests.length || followedTags.length)
     ? sortedPosts
       .map((post, index) => {
         const text = `${post.tag || ''} ${post.body || ''}`.toLowerCase()
-        const score = interests.reduce((total, interest) => {
+        const interestScore = interests.reduce((total, interest) => {
           const subject = interest.toLowerCase()
           const aliases = {
             'artificial intelligence': ['artificial intelligence', 'ai'],
@@ -58,7 +60,8 @@ export default function FeedView({
           }[subject] || [subject]
           return total + (aliases.some((alias) => text.includes(alias)) ? 1 : 0)
         }, 0)
-        return { post, index, score }
+        const tagScore = (post.tags || []).filter((slug) => followedTags.includes(slug)).length * 2
+        return { post, index, score: interestScore + tagScore }
       })
       .sort((a, b) => b.score - a.score || a.index - b.index)
       .map(({ post }) => post)
@@ -199,6 +202,7 @@ export default function FeedView({
               onBookmark={onBookmark}
               onShare={onShare}
               onOpenTag={onOpenTag}
+              onOpenPerson={onOpenPerson}
               onReport={onReport}
               onOpenThreadChange={onOpenThreadChange}
             />

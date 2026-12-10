@@ -18,7 +18,7 @@ import { attachAdminStatic, createAdminRouter } from './admin-routes.js'
 import { registerOtpRoutes } from './otp.js'
 import { attachTagsToPost, cleanTagList, DOMAIN_IDS, registerTagRoutes } from './tags.js'
 import { registerHelpRoutes } from './help.js'
-import { registerNotificationAndReportRoutes } from './notifications.js'
+import { createNotification, registerNotificationAndReportRoutes } from './notifications.js'
 import { registerGroupRoutes } from './groups/index.js'
 import { registerPeopleRoutes } from './people.js'
 import { registerMessagingRoutes } from './messaging.js'
@@ -423,6 +423,24 @@ export function createApp() {
     ])
     if (existing.rows[0]) {
       return fail(res, 409, 'That email is already registered.')
+    }
+
+    const enforceOtp =
+      process.env.REQUIRE_REGISTER_OTP === '1' ||
+      (process.env.NODE_ENV !== 'test' && process.env.RATE_LIMIT_DISABLED !== '1')
+    if (enforceOtp) {
+      const otpCheck = await query(
+        `SELECT id FROM otp_codes
+         WHERE LOWER(email) = $1
+           AND purpose = 'register'
+           AND consumed_at IS NOT NULL
+           AND created_at > NOW() - interval '30 minutes'
+         ORDER BY created_at DESC LIMIT 1`,
+        [cleanEmail],
+      )
+      if (!otpCheck.rows[0]) {
+        return fail(res, 403, 'Please verify your email with the 6-digit OTP code before creating an account.')
+      }
     }
 
     // Student, faculty, and alumni accounts are verified automatically.
@@ -948,7 +966,7 @@ export function createApp() {
 
     const result = await transaction(async (client) => {
       const post = await client.query(
-        'SELECT id FROM posts WHERE id = $1 FOR UPDATE',
+        'SELECT id, author_id FROM posts WHERE id = $1 FOR UPDATE',
         [postId],
       )
       if (!post.rows[0]) return null
@@ -958,7 +976,8 @@ export function createApp() {
         `DELETE FROM post_reactions WHERE post_id = $1 AND user_id = $2`,
         [postId, req.user.id],
       )
-      if (removed.rowCount === 0) {
+      const added = removed.rowCount === 0
+      if (added) {
         await client.query(
           'INSERT INTO post_reactions (post_id, user_id) VALUES ($1, $2)',
           [postId, req.user.id],
@@ -973,10 +992,18 @@ export function createApp() {
          ) WHERE id = $1 RETURNING id`,
         [postId],
       )
-      return counts.rows[0] ? true : false
+      return counts.rows[0] ? { added, authorId: post.rows[0].author_id } : null
     })
 
     if (!result) return fail(res, 404, 'That post no longer exists.')
+    if (result.added && result.authorId !== req.user.id) {
+      await createNotification({
+        userId: result.authorId,
+        kind: 'post_like',
+        subjectId: postId,
+        payload: { actorName: req.user.name },
+      })
+    }
     res.json({ posts: await listPostsFor(visible, req.user.id) })
   }))
 
@@ -1000,7 +1027,8 @@ export function createApp() {
       return fail(res, 400, 'Keep replies under 400 characters.')
     }
 
-    if (!(await loadVisiblePost(postId, req.user.id))) {
+    const visiblePost = await loadVisiblePost(postId, req.user.id)
+    if (!visiblePost) {
       return fail(res, 404, 'That post no longer exists.')
     }
 
@@ -1018,6 +1046,14 @@ export function createApp() {
       )
     })
 
+    if (visiblePost.author_id !== req.user.id) {
+      await createNotification({
+        userId: visiblePost.author_id,
+        kind: 'post_comment',
+        subjectId: postId,
+        payload: { actorName: req.user.name },
+      })
+    }
     res.status(201).json({ comments: await listComments(postId) })
   }))
 

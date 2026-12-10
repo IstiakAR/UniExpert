@@ -30,7 +30,17 @@ export default function DashboardPage({
   onFlashHandled,
 }) {
   const [profile, setProfile] = useState(user)
-  const [view, setView] = useState(() => window.location.hash === '#profile' ? 'profile' : 'home')
+  const [view, setView] = useState(() => {
+    const h = window.location.hash
+    if (h === '#profile') return 'profile'
+    if (/^#person-\d+$/.test(h)) return 'person'
+    return 'home'
+  })
+  const [viewedPersonId, setViewedPersonId] = useState(() => {
+    const m = /^#person-(\d+)$/.exec(window.location.hash)
+    return m ? Number(m[1]) : null
+  })
+  const [followedTags, setFollowedTags] = useState([])
   const [stats, setStats] = useState(null)
   const [posts, setPosts] = useState([])
   const [query, setQuery] = useState('')
@@ -63,11 +73,22 @@ export default function DashboardPage({
 
   useEffect(() => {
     let alive = true
-    Promise.all([api.stats(), api.posts()])
-      .then(([statsData, postsData]) => {
+    Promise.all([api.stats(), api.posts(), api.followedTags().catch(() => ({ slugs: [] }))])
+      .then(([statsData, postsData, followedData]) => {
         if (!alive) return
         setStats(statsData)
         setPosts(postsData.posts)
+        setFollowedTags(followedData?.slugs || [])
+        const postMatch = /^#post-(\d+)$/.exec(window.location.hash)
+        if (postMatch) {
+          const targetId = Number(postMatch[1])
+          if ((postsData.posts || []).some((p) => p.id === targetId)) {
+            setOpenThreadId(targetId)
+            window.setTimeout(() => {
+              document.getElementById(`post-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }, 80)
+          }
+        }
       })
       .catch((err) => {
         if (alive) setError(err.message)
@@ -126,6 +147,18 @@ export default function DashboardPage({
   function messagePerson(person) {
     setMessageTarget(person)
     openView('messages')
+  }
+
+  function openPerson(personId) {
+    if (!personId) return
+    if (personId === profile.id) {
+      openView('profile')
+      return
+    }
+    setViewedPersonId(personId)
+    setView('person')
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#person-${personId}`)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function openCategory(next) {
@@ -200,7 +233,7 @@ export default function DashboardPage({
   }
 
   async function handleShareProfile() {
-    const link = `${window.location.origin}${window.location.pathname}#profile`
+    const link = `${window.location.origin}${window.location.pathname}#person-${profile.id}`
     try {
       await navigator.clipboard.writeText(link)
       setNotice('Profile link copied.')
@@ -292,7 +325,7 @@ export default function DashboardPage({
 
   const interests = profile.interests || []
   const interestFeedActive =
-    view === 'home' && category === 'all' && feedMode === 'for-you' && interests.length > 0
+    view === 'home' && category === 'all' && feedMode === 'for-you' && (interests.length > 0 || followedTags.length > 0)
   const interestFeedPosts = feedPosts
 
   const searchPlaceholder =
@@ -319,6 +352,7 @@ export default function DashboardPage({
     onBookmark: handleBookmark,
     onShare: handleShare,
     onOpenTag: openTag,
+    onOpenPerson: openPerson,
     onReport: handleReport,
     onOpenThreadChange: setOpenThreadId,
   }
@@ -393,7 +427,17 @@ export default function DashboardPage({
               Loading your campus feed…
             </div>
           ) : view === 'help' ? (
-            <HelpView />
+            <HelpView term={query} />
+          ) : view === 'person' && viewedPersonId ? (
+            <PeopleView
+              key={`person-${viewedPersonId}`}
+              {...postActions}
+              query={query}
+              initialPersonId={viewedPersonId}
+              profileOnly
+              onClose={() => openView('home')}
+              onMessage={messagePerson}
+            />
           ) : view === 'people' ? (
             <PeopleView
               {...postActions}
@@ -408,6 +452,7 @@ export default function DashboardPage({
               {...postActions}
               slug={activeTagSlug}
               user={profile}
+              term={query}
               onBack={() => openView('home')}
             />
           ) : view === 'bookmarks' ? (
@@ -447,6 +492,7 @@ export default function DashboardPage({
               feedMode={feedMode}
               onFeedMode={setFeedMode}
               interests={interestFeedActive ? interests : []}
+              followedTags={interestFeedActive ? followedTags : []}
               sort={sort}
               onSort={setSort}
               onCreate={handleCreatePost}

@@ -21,6 +21,7 @@ export default function PostCard({
   onBookmark,
   onShare,
   onOpenTag,
+  onOpenPerson,
   onReport,
   onOpenThreadChange,
 }) {
@@ -46,7 +47,13 @@ export default function PostCard({
       <header className="post-head">
         <Avatar name={post.author.name} size="sm" />
         <div className="post-identity">
-          <strong>{post.author.name}</strong>
+          {onOpenPerson && post.author?.id ? (
+            <button type="button" className="post-author-btn" onClick={() => onOpenPerson(post.author.id)}>
+              <strong>{post.author.name}</strong>
+            </button>
+          ) : (
+            <strong>{post.author.name}</strong>
+          )}
           <span>{post.groupId ? timeAgo(post.createdAt) : `University of Dhaka · ${timeAgo(post.createdAt)}`}</span>
         </div>
         {post.tag && (

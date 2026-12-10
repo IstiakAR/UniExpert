@@ -140,6 +140,14 @@ export function registerTagRoutes(app, { route, requireAuth, writeLimiter }) {
     res.status(201).json({ tag: inserted.rows[0], created: true })
   }))
 
+  app.get('/api/tags/followed', requireAuth, route(async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT t.slug FROM tag_follows tf JOIN tags t ON t.id = tf.tag_id WHERE tf.user_id = $1`,
+      [req.user.id],
+    )
+    res.json({ slugs: rows.map((r) => r.slug) })
+  }))
+
   app.get('/api/tags/:slug', route(async (req, res) => {
     const slug = normalizeTagSlug(req.params.slug)
     if (!slug) return res.status(400).json({ error: 'Invalid tag.' })

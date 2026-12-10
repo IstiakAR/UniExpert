@@ -40,6 +40,22 @@ export function describeNotification(n) {
         text: <>declined your invitation to <b>{p.groupName || 'your group'}</b></>,
         view: 'groups',
       }
+    case 'post_like':
+      return {
+        icon: HeartHandshake,
+        tone: 'pink',
+        actor: actor || 'Someone',
+        text: <>liked your post</>,
+        view: 'home',
+      }
+    case 'post_comment':
+      return {
+        icon: MessageCircle,
+        tone: 'blue',
+        actor: actor || 'Someone',
+        text: <>replied to your post</>,
+        view: 'home',
+      }
     case 'help_answer':
       return {
         icon: MessageCircle,

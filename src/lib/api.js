@@ -65,6 +65,7 @@ export const api = {
   },
   createTag: (label, domain) =>
     request('/api/tags', { method: 'POST', body: { label, domain } }),
+  followedTags: () => request('/api/tags/followed'),
   tagPage: (slug) => request(`/api/tags/${encodeURIComponent(slug)}`),
   toggleTagFollow: (slug) =>
     request(`/api/tags/${encodeURIComponent(slug)}/follow`, { method: 'POST' }),

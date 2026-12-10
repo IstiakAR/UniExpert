@@ -157,7 +157,7 @@ export const MAIN_NAV = [
 ]
 
 export const MOBILE_NAV = MAIN_NAV.filter((item) =>
-  ['home', 'people', 'mentorship', 'messages', 'bookmarks', 'profile'].includes(item.id),
+  ['home', 'help', 'groups', 'people', 'mentorship', 'messages', 'profile'].includes(item.id),
 )
 
 const AVATAR_PAIRS = [

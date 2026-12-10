@@ -64,11 +64,11 @@ export default function MessengerView({ user, term = '', initialPerson = null })
     if (!initialPerson?.id) return undefined
 
     let active = true
-    setError('')
-    setMessages([])
     api.openConversation(initialPerson.id)
       .then(async ({ conversationId }) => {
         if (!active) return
+        setError('')
+        setMessages([])
         setActiveId(conversationId)
         setActivePerson(initialPerson)
         setPickerOpen(false)
@@ -85,18 +85,22 @@ export default function MessengerView({ user, term = '', initialPerson = null })
   }, [initialPerson, user.id])
 
   useEffect(() => {
+    let active = true
     if (!activeId) {
-      setActivePerson(null)
-      setMessages([])
-      return undefined
+      Promise.resolve().then(() => {
+        if (!active) return
+        setActivePerson(null)
+        setMessages([])
+      })
+      return () => {
+        active = false
+      }
     }
 
-    let active = true
-    setThreadLoading(true)
-    setError('')
     api.conversation(activeId)
       .then(async (data) => {
         if (!active) return
+        setError('')
         setActivePerson(data.conversation.person)
         setMessages(data.messages || [])
         await api.markConversationRead(activeId)

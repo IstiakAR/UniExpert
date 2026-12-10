@@ -112,6 +112,10 @@ describe('6 Domains & Tags System', () => {
     assert.equal(tagPage.data.tag.following, true)
     assert.equal(tagPage.data.posts.length, 1)
 
+    const followedRes = await jsonReq('/api/tags/followed', { cookie })
+    assert.equal(followedRes.status, 200)
+    assert.ok(followedRes.data.slugs.includes(customSlug))
+
     const unfollowRes = await jsonReq(`/api/tags/${customSlug}/follow`, {
       method: 'POST',
       cookie,

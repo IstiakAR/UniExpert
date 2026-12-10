@@ -1,9 +1,20 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+
+// Check if .env points to a remote DATABASE_URL (e.g. Neon); if so, don't spin up local Postgres.
+let isRemoteDb = false
+if (existsSync('.env')) {
+  const envText = readFileSync('.env', 'utf8')
+  const match = /^DATABASE_URL=(.+)$/m.exec(envText)
+  if (match) {
+    const url = match[1].trim()
+    isRemoteDb = Boolean(url && !url.includes('localhost') && !url.includes('127.0.0.1'))
+  }
+}
 
 // On Windows with local portable PostgreSQL (C:\Users\USER\pg17), auto-start
-// PostgreSQL if it isn't already running so `npm run dev:all` works in one step.
-if (process.platform === 'win32') {
+// PostgreSQL only when using a local database.
+if (!isRemoteDb && process.platform === 'win32') {
   const pgBin = 'C:\\Users\\USER\\pg17\\pgsql\\bin'
   const pgData = 'C:\\Users\\USER\\pg17\\data'
   const pgCtl = `${pgBin}\\pg_ctl.exe`

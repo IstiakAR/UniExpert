@@ -4448,3 +4448,42 @@
   border-color: rgba(180, 35, 24, 0.35);
   background: #fef3f2;
 }
+
+/* ---------- Clickable Post Authors, Expert Pills & Scrollable Mobile Nav ---------- */
+
+.post-author-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.post-author-btn:hover strong {
+  color: var(--purple);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tag-expert-pill {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .mobile-nav {
+    overflow-x: auto;
+    justify-content: flex-start;
+    gap: 0.25rem;
+    padding-inline: 0.35rem;
+  }
+
+  .mobile-nav button {
+    flex: 0 0 auto;
+    min-width: 4.1rem;
+  }
+}

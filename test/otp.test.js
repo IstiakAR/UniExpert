@@ -136,4 +136,44 @@ describe('OTP & Forgot Password', () => {
     })
     assert.equal(newLogin.status, 200)
   })
+
+  it('rejects direct /api/auth/register without verified OTP when REQUIRE_REGISTER_OTP=1', async () => {
+    const prev = process.env.REQUIRE_REGISTER_OTP
+    process.env.REQUIRE_REGISTER_OTP = '1'
+    try {
+      const ts = Date.now()
+      const email = `strict-otp-${ts}@du.ac.bd`
+      const payload = {
+        name: 'Strict OTP User',
+        email,
+        password: 'Password123',
+        role: 'student',
+        department: 'CSE',
+        registrationNumber: `SOTP-${ts}`,
+        studyYear: '2022-23',
+      }
+
+      const blocked = await post('/api/auth/register', payload)
+      assert.equal(blocked.status, 403)
+
+      const send = await post('/api/auth/otp/send', { email })
+      assert.equal(send.status, 200)
+      const knownCode = '445566'
+      const knownHash = crypto.createHash('sha256').update(knownCode).digest('hex')
+      await pool.query(
+        `UPDATE otp_codes SET code_hash = $1 WHERE id = (
+           SELECT id FROM otp_codes WHERE LOWER(email) = $2 AND purpose = 'register' ORDER BY created_at DESC LIMIT 1
+         )`,
+        [knownHash, email],
+      )
+      const verify = await post('/api/auth/otp/verify', { email, code: knownCode })
+      assert.equal(verify.status, 200)
+
+      const allowed = await post('/api/auth/register', payload)
+      assert.equal(allowed.status, 201)
+    } finally {
+      if (prev === undefined) delete process.env.REQUIRE_REGISTER_OTP
+      else process.env.REQUIRE_REGISTER_OTP = prev
+    }
+  })
 })

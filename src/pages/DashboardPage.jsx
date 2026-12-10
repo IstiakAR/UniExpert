@@ -2,9 +2,11 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { RefreshCw, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { promptReport } from '../lib/report'
+import { historyDepth, pageHash, parseRoute } from '../lib/route'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
 import GroupsPage from '../components/groups/GroupsPage'
+import EventsPage from '../components/events/EventsPage'
 import HelpView from '../components/dashboard/HelpView'
 import Header from '../components/dashboard/Header'
 import LeftSidebar from '../components/dashboard/LeftSidebar'
@@ -31,16 +33,13 @@ export default function DashboardPage({
   onFlashHandled,
 }) {
   const [profile, setProfile] = useState(user)
-  const [view, setView] = useState(() => {
-    const h = window.location.hash
-    if (h === '#profile') return 'profile'
-    if (/^#person-\d+$/.test(h)) return 'person'
-    return 'home'
-  })
-  const [viewedPersonId, setViewedPersonId] = useState(() => {
-    const m = /^#person-(\d+)$/.exec(window.location.hash)
-    return m ? Number(m[1]) : null
-  })
+  // The page comes from the URL hash (see lib/route.js), so a reload or a
+  // shared link opens the same page.
+  const [initialRoute] = useState(() => parseRoute(window.location.hash))
+  const [view, setView] = useState(() =>
+    initialRoute.view === 'person' && initialRoute.personId === user.id ? 'profile' : initialRoute.view,
+  )
+  const [viewedPersonId, setViewedPersonId] = useState(initialRoute.personId ?? null)
   const [followedTags, setFollowedTags] = useState([])
   const [stats, setStats] = useState(null)
   const [posts, setPosts] = useState([])
@@ -48,12 +47,13 @@ export default function DashboardPage({
   const [loadingMorePosts, setLoadingMorePosts] = useState(false)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
-  const [activeTagSlug, setActiveTagSlug] = useState('')
+  const [activeTagSlug, setActiveTagSlug] = useState(initialRoute.tagSlug || '')
   const [domainFilterTag, setDomainFilterTag] = useState('')
   const [feedMode, setFeedMode] = useState('for-you')
   const [sort, setSort] = useState('new')
   const [openThreadId, setOpenThreadId] = useState(null)
-  const [groupToOpen, setGroupToOpen] = useState(null)
+  const [groupToOpen, setGroupToOpen] = useState(initialRoute.groupId ?? null)
+  const [eventToOpen, setEventToOpen] = useState(initialRoute.eventId ?? null)
   const [messageTarget, setMessageTarget] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
   const [loading, setLoading] = useState(true)
@@ -83,10 +83,10 @@ export default function DashboardPage({
     }, 80)
   }
 
-  // Open a shared #post-<id> link. Posts beyond the loaded page are fetched
-  // and added to the feed; a group post opens its group instead. `loaded`
+  // Open a #post-<id> link. Posts beyond the loaded page are fetched and
+  // added to the feed; a group post opens its group instead. `loaded`
   // defaults to the current feed; the first load passes its fresh page.
-  const openSharedPost = useEffectEvent(async (id, loaded = posts) => {
+  async function openSharedPost(id, loaded = posts) {
     if (loaded.some((p) => p.id === id)) {
       focusPost(id)
       return
@@ -94,8 +94,7 @@ export default function DashboardPage({
     try {
       const { post } = await api.post(id)
       if (post.groupId) {
-        setView('groups')
-        setGroupToOpen(post.groupId)
+        go(`#group-${post.groupId}-post-${post.id}`, { replace: true })
         return
       }
       setPosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [post, ...prev]))
@@ -103,7 +102,63 @@ export default function DashboardPage({
     } catch {
       setNotice('That post is no longer available.')
     }
+  }
+
+  // Show the page a route describes. Called for in-app navigation and when
+  // the browser's Back/Forward buttons change the URL.
+  function applyRoute(route) {
+    const next = route.view === 'person' && route.personId === profile.id ? 'profile' : route.view
+    setView(next)
+    if (next === 'person') setViewedPersonId(route.personId)
+    if (next === 'tag') setActiveTagSlug(route.tagSlug)
+    setGroupToOpen(next === 'groups' ? route.groupId ?? null : null)
+    setEventToOpen(next === 'events' ? route.eventId ?? null : null)
+    if (next !== 'messages') setMessageTarget(null)
+    setOpenThreadId(null)
+    if (next === 'home' && route.postId) openSharedPost(route.postId)
+  }
+
+  // Go to a page: add a browser history entry (or replace the current one)
+  // and show it. `hash` is '' for the home feed.
+  function go(hash, { replace = false } = {}) {
+    const current = window.location.hash
+    if (current !== hash) {
+      const url = `${window.location.pathname}${window.location.search}${hash}`
+      if (replace) {
+        window.history.replaceState({ uxDepth: historyDepth() }, '', url)
+      } else {
+        window.history.pushState({ uxDepth: historyDepth() + 1 }, '', url)
+      }
+    }
+    const route = parseRoute(hash)
+    applyRoute(route)
+    if (!route.postId) window.scrollTo({ top: 0 })
+  }
+
+  // In-app Back buttons: step back through history while it stays inside
+  // the dashboard; otherwise (opened from a link) go to `fallback` instead
+  // of leaving the site.
+  function goBack(fallback = '') {
+    if (historyDepth() > 0) window.history.back()
+    else go(fallback, { replace: true })
+  }
+
+  const onRouteFromEffect = useEffectEvent((route, loaded) => {
+    if (loaded && route.view === 'home' && route.postId) openSharedPost(route.postId, loaded)
+    else applyRoute(route)
   })
+
+  // Browser Back/Forward, and links pasted into the address bar.
+  useEffect(() => {
+    if (window.history.state?.uxDepth === undefined) {
+      window.history.replaceState({ ...window.history.state, uxDepth: 0 }, '')
+    }
+    function onPopState() {
+      onRouteFromEffect(parseRoute(window.location.hash))
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -120,8 +175,8 @@ export default function DashboardPage({
         setHasMorePosts(Boolean(postsData.hasMore))
         setFollowedTags(followedData?.slugs || [])
         if (bookmarksData?.postIds) setBookmarks(bookmarksData.postIds)
-        const postMatch = /^#post-(\d+)$/.exec(window.location.hash)
-        if (postMatch) openSharedPost(Number(postMatch[1]), postsData.posts || [])
+        const route = parseRoute(window.location.hash)
+        if (route.view === 'home' && route.postId) onRouteFromEffect(route, postsData.posts || [])
       })
       .catch((err) => {
         if (alive) setError(err.message)
@@ -133,16 +188,6 @@ export default function DashboardPage({
       alive = false
     }
   }, [reloadKey])
-
-  // A link pasted while the dashboard is already open.
-  useEffect(() => {
-    function onHashChange() {
-      const match = /^#post-(\d+)$/.exec(window.location.hash)
-      if (match) openSharedPost(Number(match[1]))
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
-  }, [])
 
   useEffect(() => {
     if (view !== 'profile') return undefined
@@ -187,70 +232,49 @@ export default function DashboardPage({
     return () => window.clearTimeout(timer)
   }, [notice])
 
+  // `next` is a main page id ('home', 'groups', …) or a ready-made hash such
+  // as '#post-9' (used by notifications).
   function openView(next) {
-    setView(next)
-    if (next !== 'messages') setMessageTarget(null)
-    if (next === 'profile') {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#profile`)
-    } else if (window.location.hash === '#profile') {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
-    }
     setCategory('all')
-    setOpenThreadId(null)
-    setGroupToOpen(null)
+    go(String(next).startsWith('#') ? next : pageHash(next))
   }
 
   function openGroup(id) {
-    openView('groups')
-    setGroupToOpen(id)
+    go(`#group-${id}`)
+  }
+
+  function openEvent(id) {
+    go(`#event-${id}`)
   }
 
   function messagePerson(person) {
     setMessageTarget(person)
-    openView('messages')
+    go('#messages')
   }
 
   function openPerson(personId) {
     if (!personId) return
-    if (personId === profile.id) {
-      openView('profile')
-      return
-    }
-    setViewedPersonId(personId)
-    setView('person')
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#person-${personId}`)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    go(personId === profile.id ? '#profile' : `#person-${personId}`)
   }
 
   function openCategory(next) {
     setCategory(next)
     setDomainFilterTag('')
-    setActiveTagSlug('')
-    setView('home')
-    setOpenThreadId(null)
+    go('')
   }
 
   function openTag(tag) {
     const clean = String(tag || '').trim().replace(/^#+/, '').toLowerCase()
-    if (clean && !String(tag).includes(' ')) {
-      setActiveTagSlug(clean)
-      setView('tag')
-      setOpenThreadId(null)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+    const slug = clean.replace(/[^a-z0-9_-]/g, '').slice(0, 32)
+    if (slug && !String(tag).includes(' ')) {
+      go(`#tag-${slug}`)
       return
     }
     openCategory(categoryForTag(tag))
   }
 
   function openPost(post) {
-    setView('home')
-    setCategory('all')
-    setOpenThreadId(post.id)
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById(`post-${post.id}`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    })
+    go(`#post-${post.id}`)
   }
 
   async function handleCreatePost(body, tag, media = [], domain = null, tags = []) {
@@ -392,6 +416,8 @@ export default function DashboardPage({
   const searchPlaceholder =
     view === 'groups'
       ? 'Search categories'
+      : view === 'events'
+        ? 'Search events by title, place, or organiser'
       : view === 'bookmarks'
         ? 'Search saved posts'
         : view === 'people'
@@ -499,7 +525,7 @@ export default function DashboardPage({
               query={query}
               initialPersonId={viewedPersonId}
               profileOnly
-              onClose={() => openView('home')}
+              onClose={() => goBack('#people')}
               onMessage={messagePerson}
             />
           ) : view === 'people' ? (
@@ -509,7 +535,24 @@ export default function DashboardPage({
               onMessage={messagePerson}
             />
           ) : view === 'groups' ? (
-            <GroupsPage key={groupToOpen ?? 'list'} user={profile} term={query} initialGroupId={groupToOpen} />
+            <GroupsPage
+              user={profile}
+              term={query}
+              openGroupId={groupToOpen}
+              onOpenGroup={openGroup}
+              onOpenEvent={openEvent}
+              onBack={() => goBack('#groups')}
+            />
+          ) : view === 'events' ? (
+            <EventsPage
+              user={profile}
+              term={query}
+              openEventId={eventToOpen}
+              onOpenEvent={openEvent}
+              onOpenPerson={openPerson}
+              onOpenGroup={openGroup}
+              onBack={() => goBack('#events')}
+            />
           ) : view === 'tag' && activeTagSlug ? (
             <TagView
               key={activeTagSlug}
@@ -517,7 +560,7 @@ export default function DashboardPage({
               slug={activeTagSlug}
               user={profile}
               term={query}
-              onBack={() => openView('home')}
+              onBack={() => goBack('')}
             />
           ) : view === 'bookmarks' ? (
             <BookmarksView

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Flag, LogOut, MessageSquare, Trash2, UserPlus, Users } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Flag, LogOut, MessageSquare, Trash2, UserPlus, Users } from 'lucide-react'
 import { api } from '../../lib/api'
 import { promptReport } from '../../lib/report'
 import EmptyState from '../dashboard/EmptyState'
 import { countLabel } from '../dashboard/shared'
 import AddPeopleTab from './AddPeopleTab'
+import GroupEventsTab from './GroupEventsTab'
 import GroupMembersTab from './GroupMembersTab'
 import GroupPostsTab from './GroupPostsTab'
 
-export default function GroupDetail({ groupId, user, onBack, onChanged }) {
+export default function GroupDetail({ groupId, user, onBack, onChanged, onOpenEvent }) {
   const [group, setGroup] = useState(null)
   const [tab, setTab] = useState('posts')
   const [error, setError] = useState('')
@@ -93,6 +94,7 @@ export default function GroupDetail({ groupId, user, onBack, onChanged }) {
 
   const tabs = [
     { id: 'posts', label: 'Posts', icon: MessageSquare },
+    { id: 'events', label: 'Events', icon: CalendarDays },
     { id: 'members', label: 'Members', icon: Users, count: memberCount },
     ...(isCreator ? [{ id: 'add', label: 'Add people', icon: UserPlus }] : []),
   ]
@@ -155,6 +157,7 @@ export default function GroupDetail({ groupId, user, onBack, onChanged }) {
       {error && <p className="inline-error" role="alert">{error}</p>}
 
       {tab === 'posts' && <GroupPostsTab group={group} user={user} />}
+      {tab === 'events' && <GroupEventsTab group={group} onOpenEvent={onOpenEvent} />}
       {tab === 'members' && (
         <GroupMembersTab group={group} isCreator={isCreator} busy={busy} onRemove={removeMember} />
       )}

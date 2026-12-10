@@ -2,6 +2,7 @@ import {
   Bookmark,
   BookOpen,
   BriefcaseBusiness,
+  CalendarDays,
   Code2,
   GraduationCap,
   HeartHandshake,
@@ -149,6 +150,7 @@ export const MAIN_NAV = [
   { id: 'help', label: 'Help', icon: HelpCircle },
   { id: 'my-feed', label: 'My Feed', icon: LayoutGrid },
   { id: 'groups', label: 'Groups', icon: Users },
+  { id: 'events', label: 'Events', icon: CalendarDays },
   { id: 'people', label: 'People', icon: UserRound },
   { id: 'mentorship', label: 'Mentorship', icon: UserRoundCheck, short: 'Mentors' },
   { id: 'messages', label: 'Messages', icon: MessageSquare },
@@ -157,7 +159,7 @@ export const MAIN_NAV = [
 ]
 
 export const MOBILE_NAV = MAIN_NAV.filter((item) =>
-  ['home', 'help', 'groups', 'people', 'mentorship', 'messages', 'profile'].includes(item.id),
+  ['home', 'help', 'groups', 'events', 'people', 'mentorship', 'messages', 'profile'].includes(item.id),
 )
 
 const AVATAR_PAIRS = [

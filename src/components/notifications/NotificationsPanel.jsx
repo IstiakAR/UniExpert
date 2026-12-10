@@ -43,10 +43,8 @@ export default function NotificationsPanel({
       onRefresh()
     }
     if (href) {
-      // The dashboard opens #post-<id> links on hashchange; fire it by hand
-      // when the same link is clicked twice.
-      if (window.location.hash === href) window.dispatchEvent(new HashChangeEvent('hashchange'))
-      else window.location.assign(href)
+      // A page hash such as '#post-9'; the dashboard routes it.
+      onNavigate(href)
       onClose()
     } else if (target) {
       onNavigate(target)

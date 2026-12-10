@@ -80,6 +80,17 @@ export const api = {
     request(`/api/tags/${encodeURIComponent(slug)}/follow`, { method: 'POST' }),
   posts: (limit = 25, offset = 0) => request(`/api/posts?limit=${limit}&offset=${offset}`),
   post: (id) => request(`/api/posts/${id}`),
+  events: ({ scope = 'upcoming', groupId = null, mine = false, offset = 0, limit = 20 } = {}) => {
+    const params = new URLSearchParams({ scope, limit: String(limit), offset: String(offset) })
+    if (groupId) params.set('groupId', String(groupId))
+    if (mine) params.set('mine', '1')
+    return request(`/api/events?${params}`)
+  },
+  event: (id) => request(`/api/events/${id}`),
+  createEvent: (fields) => request('/api/events', { method: 'POST', body: fields }),
+  updateEvent: (id, fields) => request(`/api/events/${id}`, { method: 'PUT', body: fields }),
+  deleteEvent: (id) => request(`/api/events/${id}`, { method: 'DELETE' }),
+  rsvpEvent: (id, status) => request(`/api/events/${id}/rsvp`, { method: 'POST', body: { status } }),
   globalSearch: (q) => request(`/api/search?q=${encodeURIComponent(q)}`),
   createPost: (body, tag, media = [], domain = null, tags = []) =>
     request('/api/posts', {

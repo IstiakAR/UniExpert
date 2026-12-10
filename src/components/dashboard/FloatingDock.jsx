@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   Bookmark,
+  CalendarDays,
   Contact,
   GraduationCap,
   HelpCircle,
@@ -16,6 +17,7 @@ const DOCK_ITEMS = [
   { id: 'people', label: 'People Directory', icon: Contact },
   { id: 'mentorship', label: 'Experts & Mentors', icon: GraduationCap },
   { id: 'groups', label: 'Campus Groups', icon: Users },
+  { id: 'events', label: 'Campus Events', icon: CalendarDays },
   { id: 'messages', label: 'Messages', icon: MessageSquare },
   { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
   { id: 'profile', label: 'My Profile', icon: User },

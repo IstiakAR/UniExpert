@@ -51,13 +51,15 @@ function GroupRow({ group, onOpen }) {
   )
 }
 
-export default function GroupsPage({ user, term, initialGroupId = null }) {
+// Which group is open lives in the URL (#group-<id>), so the dashboard owns
+// it: `openGroupId` shows that group, `onOpenGroup` opens one, `onBack`
+// returns to the list.
+export default function GroupsPage({ user, term, openGroupId = null, onOpenGroup, onOpenEvent, onBack }) {
   const [data, setData] = useState({ canCreate: false, groups: [], invites: [] })
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [creating, setCreating] = useState(false)
-  const [openId, setOpenId] = useState(initialGroupId)
   const [busyInvite, setBusyInvite] = useState(null)
 
   const load = useCallback(() => {
@@ -91,16 +93,18 @@ export default function GroupsPage({ user, term, initialGroupId = null }) {
     }
   }
 
-  if (openId) {
+  if (openGroupId) {
     return (
       <GroupDetail
-        groupId={openId}
+        key={openGroupId}
+        groupId={openGroupId}
         user={user}
         onBack={() => {
-          setOpenId(null)
+          onBack()
           load()
         }}
         onChanged={load}
+        onOpenEvent={onOpenEvent}
       />
     )
   }
@@ -173,7 +177,7 @@ export default function GroupsPage({ user, term, initialGroupId = null }) {
           <h2 className="group-subhead">Your groups · {groups.length}</h2>
           <ul className="group-list">
             {groups.map((g) => (
-              <GroupRow key={g.id} group={g} onOpen={setOpenId} />
+              <GroupRow key={g.id} group={g} onOpen={onOpenGroup} />
             ))}
           </ul>
         </section>

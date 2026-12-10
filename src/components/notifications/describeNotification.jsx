@@ -1,6 +1,8 @@
 import {
   BadgeCheck,
   Bell,
+  CalendarDays,
+  CalendarX,
   CheckCircle2,
   Hash,
   HeartHandshake,
@@ -68,6 +70,23 @@ export function describeNotification(n) {
         text: <>posted in <b>#{p.tag || 'a tag you follow'}</b></>,
         view: 'home',
         href: n.subjectId ? `#post-${n.subjectId}` : null,
+      }
+    case 'event_going':
+      return {
+        icon: CalendarDays,
+        tone: 'green',
+        actor: actor || 'Someone',
+        text: <>is going to <b>{p.title || 'your event'}</b></>,
+        view: 'events',
+        href: n.subjectId ? `#event-${n.subjectId}` : null,
+      }
+    case 'event_cancelled':
+      return {
+        icon: CalendarX,
+        tone: 'grey',
+        actor: actor || 'The organiser',
+        text: <>cancelled <b>{p.title || 'an event'}</b></>,
+        view: 'events',
       }
     case 'mentorship_request':
       return {

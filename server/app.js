@@ -21,6 +21,7 @@ import { registerHelpRoutes } from './help.js'
 import { createNotification, registerNotificationAndReportRoutes } from './notifications.js'
 import { registerBookmarkRoutes } from './bookmarks.js'
 import { registerGroupRoutes } from './groups/index.js'
+import { registerEventRoutes } from './events.js'
 import { registerPeopleRoutes } from './people.js'
 import { registerAccountRoutes } from './account.js'
 import { registerMessagingRoutes } from './messaging.js'
@@ -968,6 +969,7 @@ export function createApp() {
   registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter })
   registerBookmarkRoutes(app, { route, requireAuth, writeLimiter })
   registerGroupRoutes(app, { route, requireAuth, writeLimiter })
+  registerEventRoutes(app, { route, requireAuth, writeLimiter })
   registerPeopleRoutes(app, { route, requireAuth, publicUser })
   registerAccountRoutes(app, {
     route,

@@ -19,8 +19,8 @@ export default function GroupPostsTab({ group, user }) {
       .then((res) => {
         if (!alive) return
         setPosts(res.posts)
-        // Arrived from a shared #post-<id> link to a post in this group.
-        const match = /^#post-(\d+)$/.exec(window.location.hash)
+        // Arrived from a link to one of this group's posts (#group-<id>-post-<id>).
+        const match = /^#group-\d+-post-(\d+)$/.exec(window.location.hash)
         if (match && res.posts.some((p) => p.id === Number(match[1]))) {
           window.setTimeout(() => {
             document.getElementById(`post-${match[1]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })

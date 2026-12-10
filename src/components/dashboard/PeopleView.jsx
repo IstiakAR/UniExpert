@@ -79,6 +79,7 @@ export default function PeopleView({
   onBookmark,
   onShare,
   onOpenTag,
+  onOpenPerson,
   onReport,
   onOpenThreadChange,
   initialPersonId = null,
@@ -236,7 +237,7 @@ export default function PeopleView({
             className="button button--ghost button--sm people-back"
             onClick={profileOnly ? onClose : closeProfile}
           >
-            <ArrowLeft size={15} /> {profileOnly ? 'Back to mentorship' : 'Back to people'}
+            <ArrowLeft size={15} /> {profileOnly ? 'Back' : 'Back to people'}
           </button>
 
           {profileLoading ? (
@@ -399,7 +400,7 @@ export default function PeopleView({
                       className="people-card"
                       key={result.id}
                       type="button"
-                      onClick={() => openProfile(result.id)}
+                      onClick={() => (onOpenPerson ? onOpenPerson(result.id) : openProfile(result.id))}
                       aria-label={`View ${result.name}'s profile`}
                     >
                       <span className="people-card-head">

@@ -204,6 +204,7 @@ const NAV = [
   { id: 'overview', label: 'Overview' },
   { id: 'users', label: 'Users' },
   { id: 'role-requests', label: 'Role requests' },
+  { id: 'expertise', label: 'Expertise tags' },
   { id: 'tags', label: 'Tags' },
   { id: 'reports', label: 'Reports' },
   { id: 'logs', label: 'Audit log' },
@@ -454,6 +455,10 @@ function openUser(id, users) {
               `<option value="${status}" ${user.status === status ? 'selected' : ''}>${status}</option>`).join('')}
           </select></div>
       </div>
+      <div class="field">
+        <label for="dialog-reason">Reason (optional — sent to member notification)</label>
+        <input class="input" id="dialog-reason" type="text" maxlength="300" placeholder="e.g. Transcript verified / Missing ID proof" />
+      </div>
       <div class="small faint">Changing role or status is recorded in the audit log.</div>
     </div>
     <div class="card-head" style="border-top:1px solid var(--line);border-bottom:0;justify-content:flex-end;gap:8px">
@@ -478,7 +483,8 @@ function openUser(id, users) {
         await api(`/users/${user.id}/role`, { method: 'PATCH', body: { role } })
       }
       if (status !== user.status) {
-        await api(`/users/${user.id}/status`, { method: 'PATCH', body: { status } })
+        const reason = dialog.querySelector('#dialog-reason')?.value.trim() || ''
+        await api(`/users/${user.id}/status`, { method: 'PATCH', body: { status, reason } })
       }
       toast('User updated.')
       dialog.close()
@@ -910,10 +916,65 @@ async function renderReports() {
   })
 }
 
+
+/* ---------- Per-Tag Expertise Verification ---------- */
+
+async function renderExpertiseTags() {
+  const view = $('#view')
+  view.innerHTML = '<div class="page-head"><div><h1>Expertise Tag Verification</h1><p>Verify, reject, or revoke per-tag alumni expertise with a reason.</p></div></div><div class="card"><div class="empty">Loading…</div></div>'
+  const data = await api('/expertise-tags')
+  const items = data.items || []
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Expertise Tag Verification</h1><p>${num(items.length)} expertise tag record(s).</p></div>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Member</th><th>Tag</th><th>Domain</th><th>Status</th><th>Reason</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${items.length === 0
+          ? '<tr><td colspan="6"><div class="empty">No expertise tag requests yet.</div></td></tr>'
+          : items.map((item) => `
+            <tr>
+              <td><strong>${esc(item.user_name)}</strong><div class="small muted">${esc(item.user_email)}</div></td>
+              <td><strong>${esc(item.tag_label)}</strong></td>
+              <td>${esc(item.tag_domain)}</td>
+              <td>${badge(item.status)}</td>
+              <td class="small muted">${esc(item.reason || '—')}</td>
+              <td>
+                <span class="btns">
+                  <button class="btn small primary" data-exp-action="verified" data-uid="${item.user_id}" data-tid="${item.tag_id}">Verify</button>
+                  <button class="btn small" data-exp-action="rejected" data-uid="${item.user_id}" data-tid="${item.tag_id}">Reject</button>
+                  <button class="btn small danger" data-exp-action="revoked" data-uid="${item.user_id}" data-tid="${item.tag_id}">Revoke</button>
+                </span>
+              </td>
+            </tr>
+          `).join('')}
+      </tbody>
+    </table></div></div>
+  `
+  view.querySelectorAll('[data-exp-action]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const status = btn.dataset.expAction
+      const reason = prompt(`Optional reason for marking this expertise tag as "${status}":`) ?? ''
+      try {
+        await api('/expertise-tags', {
+          method: 'PATCH',
+          body: { userId: Number(btn.dataset.uid), tagId: Number(btn.dataset.tid), status, reason },
+        })
+        toast(`Expertise tag marked as ${status}.`)
+        renderExpertiseTags()
+      } catch (err) {
+        toast(err.message, { error: true })
+      }
+    })
+  })
+}
+
 const VIEWS = {
   overview: renderOverview,
   users: renderUsers,
   'role-requests': renderRoleRequests,
+  expertise: renderExpertiseTags,
   tags: renderTags,
   reports: renderReports,
   logs: renderLogs,

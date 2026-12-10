@@ -426,6 +426,16 @@ export function createApp() {
       return fail(res, 409, 'That email is already registered.')
     }
 
+    if (registrationNumber) {
+      const regExists = await query(
+        'SELECT id FROM users WHERE LOWER(registration_number) = LOWER($1) LIMIT 1',
+        [registrationNumber],
+      )
+      if (regExists.rows[0]) {
+        return fail(res, 409, 'That registration number is already registered.')
+      }
+    }
+
     const enforceOtp =
       process.env.REQUIRE_REGISTER_OTP === '1' ||
       (process.env.NODE_ENV !== 'test' && process.env.RATE_LIMIT_DISABLED !== '1')
@@ -448,12 +458,21 @@ export function createApp() {
     // Legacy expert accounts need an admin to confirm their credentials.
     const status = role === 'expert' ? 'pending' : 'verified'
 
+    const cleanInterests = Array.isArray(body.interests)
+      ? [...new Set(body.interests.map((v) => asString(v).trim()).filter(Boolean))].slice(0, 12)
+      : []
+    const extraProfileData = {}
+    if (body.graduationYear) extraProfileData.graduationYear = asString(body.graduationYear).trim().slice(0, 16)
+    if (body.currentJob) extraProfileData.currentDesignation = asString(body.currentJob).trim().slice(0, 120)
+    if (body.openToHelp === true) extraProfileData.mentorship = { enabled: true, days: [], freeTime: '' }
+    const expertiseTagSlugs = cleanTagList(body.expertiseTags)
+
     const result = await transaction(async (client) => {
       const inserted = await client.query(
         `INSERT INTO users
            (name, email, password_hash, role, campus, headline, expertise,
-            department, registration_number, study_year, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            department, registration_number, study_year, interests, profile_data, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING *`,
         [
           cleanName,
@@ -462,14 +481,27 @@ export function createApp() {
           role,
           campus,
           cleanHeadline || null,
-          cleanExpertise || null,
+          cleanExpertise || expertiseTagSlugs.join(', ') || null,
           department || null,
           registrationNumber || null,
           studyYear || null,
+          cleanInterests,
+          JSON.stringify(extraProfileData),
           status,
         ],
       )
       const user = inserted.rows[0]
+      if (role === 'alumni' && expertiseTagSlugs.length > 0) {
+        for (const slug of expertiseTagSlugs) {
+          const tagRow = await client.query('SELECT id FROM tags WHERE slug = $1 LIMIT 1', [slug])
+          if (tagRow.rows[0]) {
+            await client.query(
+              `INSERT INTO user_expertise_tags (user_id, tag_id, status) VALUES ($1, $2, 'pending') ON CONFLICT DO NOTHING`,
+              [user.id, tagRow.rows[0].id],
+            )
+          }
+        }
+      }
       const session = await issueSession(client, user.id, true)
       return { user, cookie: session.cookie }
     })

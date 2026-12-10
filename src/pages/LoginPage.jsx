@@ -45,6 +45,8 @@ const PROOF_AVATARS = [
 ]
 
 const DEPARTMENTS = ['CSE', 'Pharmacy', 'Law', 'Finance', 'Math']
+const SIGNUP_INTERESTS = ['Web Dev', 'AI & ML', 'Research', 'Higher Studies', 'BCS & Banking', 'Design', 'Startups', 'Campus Clubs']
+const ALUMNI_EXPERTISE_TAGS = ['job', 'internship', 'ielts', 'gre', 'scholarship', 'webdev', 'research', 'cvreview']
 const REGISTRATION_ROLES = [
   { value: 'student', label: 'Student' },
   { value: 'faculty', label: 'Faculty' },
@@ -229,6 +231,11 @@ export default function LoginPage({ onAuthenticated }) {
   const [department, setDepartment] = useState('')
   const [registrationNumber, setRegistrationNumber] = useState('')
   const [studyYear, setStudyYear] = useState('')
+  const [selectedInterests, setSelectedInterests] = useState([])
+  const [graduationYear, setGraduationYear] = useState('')
+  const [currentJob, setCurrentJob] = useState('')
+  const [expertiseTags, setExpertiseTags] = useState([])
+  const [openToHelp, setOpenToHelp] = useState(true)
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -416,6 +423,11 @@ export default function LoginPage({ onAuthenticated }) {
             department,
             registrationNumber: registrationNumber.trim(),
             studyYear,
+            interests: role === 'student' ? selectedInterests : [],
+            graduationYear: role === 'alumni' ? graduationYear.trim() : '',
+            currentJob: role === 'alumni' ? currentJob.trim() : '',
+            expertiseTags: role === 'alumni' ? expertiseTags : [],
+            openToHelp: role === 'alumni' ? openToHelp : false,
           })
         : await api.login(email.trim(), password, remember)
 
@@ -737,6 +749,98 @@ export default function LoginPage({ onAuthenticated }) {
                     required
                   />
                 </div>
+                {role === 'student' && (
+                  <div className="field reveal" style={{ '--i': 7 }}>
+                    <div className="label-row">
+                      <label>Interests (pick 3+)</label>
+                      <span style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.72)' }}>{selectedInterests.length} selected</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      {SIGNUP_INTERESTS.map((item) => {
+                        const active = selectedInterests.includes(item)
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => setSelectedInterests((prev) => active ? prev.filter((x) => x !== item) : [...prev, item])}
+                            style={{
+                              padding: '0.28rem 0.62rem',
+                              borderRadius: '999px',
+                              border: active ? '1px solid #c084fc' : '1px solid rgba(255,255,255,0.2)',
+                              background: active ? 'rgba(139,92,246,0.45)' : 'rgba(255,255,255,0.06)',
+                              color: '#fff',
+                              fontSize: '0.74rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {item}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+                {role === 'alumni' && (
+                  <>
+                    <div className="field reveal" style={{ '--i': 7 }}>
+                      <div className="label-row"><label htmlFor="join-grad-year">Graduation Year</label></div>
+                      <div className="input-shell">
+                        <input
+                          id="join-grad-year"
+                          type="text"
+                          placeholder="e.g. 2021"
+                          value={graduationYear}
+                          onChange={(e) => setGraduationYear(e.target.value)}
+                          maxLength={12}
+                        />
+                      </div>
+                    </div>
+                    <div className="field reveal" style={{ '--i': 7 }}>
+                      <div className="label-row"><label htmlFor="join-job">Current Job / Organization</label></div>
+                      <div className="input-shell">
+                        <input
+                          id="join-job"
+                          type="text"
+                          placeholder="e.g. Software Engineer at Google"
+                          value={currentJob}
+                          onChange={(e) => setCurrentJob(e.target.value)}
+                          maxLength={120}
+                        />
+                      </div>
+                    </div>
+                    <div className="field reveal" style={{ '--i': 7 }}>
+                      <div className="label-row"><label>Expertise Tags (verified by admin)</label></div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                        {ALUMNI_EXPERTISE_TAGS.map((slug) => {
+                          const active = expertiseTags.includes(slug)
+                          return (
+                            <button
+                              key={slug}
+                              type="button"
+                              onClick={() => setExpertiseTags((prev) => active ? prev.filter((x) => x !== slug) : [...prev, slug])}
+                              style={{
+                                padding: '0.26rem 0.58rem',
+                                borderRadius: '999px',
+                                border: active ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.2)',
+                                background: active ? 'rgba(250,204,21,0.25)' : 'rgba(255,255,255,0.06)',
+                                color: '#fff',
+                                fontSize: '0.74rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              #{slug}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                    <label className="remember reveal" style={{ '--i': 7 }}>
+                      <input type="checkbox" checked={openToHelp} onChange={(e) => setOpenToHelp(e.target.checked)} />
+                      <span className="remember-box" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
+                      Open to help students
+                    </label>
+                  </>
+                )}
               </>
             )}
 

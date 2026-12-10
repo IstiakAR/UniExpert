@@ -15,6 +15,9 @@ export default function Header({
   onCategory,
   onOpenHome,
   onNavigate,
+  onOpenPost,
+  onOpenTag,
+  onOpenPerson,
   onOpenProfile,
   onOpenBookmarks,
   onSignOut,
@@ -24,6 +27,26 @@ export default function Header({
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const actionsRef = useRef(null)
+  const searchRef = useRef(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) return undefined
+    let active = true
+    const timer = window.setTimeout(() => {
+      api.globalSearch(trimmed)
+        .then((res) => {
+          if (active) setSearchResults(res)
+        })
+        .catch(() => {})
+    }, 220)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [query])
 
   function refreshNotifications() {
     api.notifications()
@@ -51,6 +74,9 @@ export default function Header({
       if (!actionsRef.current?.contains(event.target)) {
         setNotificationsOpen(false)
         setProfileOpen(false)
+      }
+      if (!searchRef.current?.contains(event.target)) {
+        setSearchOpen(false)
       }
     }
     document.addEventListener('pointerdown', closeOnOutside)
@@ -89,15 +115,109 @@ export default function Header({
           ))}
         </nav>
 
-        <label className="header-search">
-          <Search size={17} />
-          <input
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            placeholder={placeholder || 'Search UniExpert'}
-            aria-label="Search UniExpert"
-          />
-        </label>
+        <div className="header-search-wrap" ref={searchRef}>
+          <label className="header-search">
+            <Search size={17} />
+            <input
+              value={query}
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setSearchOpen(false)
+              }}
+              onChange={(event) => {
+                onQuery(event.target.value)
+                setSearchOpen(true)
+                if (event.target.value.trim().length < 2) setSearchResults(null)
+              }}
+              placeholder={placeholder || 'Search UniExpert'}
+              aria-label="Search UniExpert"
+            />
+          </label>
+          {searchOpen && query.trim().length >= 2 && searchResults && (
+            <div className="header-search-popover" role="listbox" aria-label="Global search results">
+              {searchResults.tags?.length > 0 && (
+                <div className="gsearch-group">
+                  <small>Tags</small>
+                  <div className="gsearch-chips">
+                    {searchResults.tags.slice(0, 6).map((t) => (
+                      <button
+                        key={t.slug}
+                        type="button"
+                        className="post-hashtag-chip"
+                        onClick={() => {
+                          onOpenTag?.(`#${t.slug}`)
+                          setSearchOpen(false)
+                        }}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {searchResults.people?.length > 0 && (
+                <div className="gsearch-group">
+                  <small>People</small>
+                  {searchResults.people.slice(0, 4).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="popover-item"
+                      onClick={() => {
+                        onOpenPerson?.(p.id)
+                        setSearchOpen(false)
+                      }}
+                    >
+                      <span className="popover-item-title">{p.name}</span>
+                      <span className="popover-item-meta">{p.role}{p.department ? ` · ${p.department}` : ''}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {searchResults.questions?.length > 0 && (
+                <div className="gsearch-group">
+                  <small>Help Questions</small>
+                  {searchResults.questions.slice(0, 4).map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      className="popover-item"
+                      onClick={() => {
+                        onNavigate?.('help')
+                        setSearchOpen(false)
+                      }}
+                    >
+                      <span className="popover-item-title">{q.title}</span>
+                      <span className="popover-item-meta">{q.domain} · {q.status}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {searchResults.posts?.length > 0 && (
+                <div className="gsearch-group">
+                  <small>Posts</small>
+                  {searchResults.posts.slice(0, 4).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="popover-item"
+                      onClick={() => {
+                        onOpenPost?.(p)
+                        setSearchOpen(false)
+                      }}
+                    >
+                      <span className="popover-item-title">{p.body.slice(0, 80)}</span>
+                      <span className="popover-item-meta">{p.author_name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!searchResults.tags?.length && !searchResults.people?.length && !searchResults.questions?.length && !searchResults.posts?.length && (
+                <p className="popover-empty">No matches for &ldquo;{query.trim()}&rdquo;.</p>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="header-actions" ref={actionsRef}>
           <div className="header-action-wrap">

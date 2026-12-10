@@ -405,6 +405,9 @@ export default function DashboardPage({
           openView('home')
         }}
         onNavigate={openView}
+        onOpenPost={openPost}
+        onOpenTag={openTag}
+        onOpenPerson={openPerson}
         onOpenProfile={() => openView('profile')}
         onOpenBookmarks={() => openView('bookmarks')}
         onSignOut={onSignOut}

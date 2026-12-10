@@ -4157,6 +4157,19 @@
   flex-wrap: wrap;
 }
 
+.tag-pending-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
 .tag-experts-box {
   margin-bottom: 1rem;
 }

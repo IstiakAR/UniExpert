@@ -2,6 +2,7 @@ import {
   BadgeCheck,
   Bell,
   CheckCircle2,
+  Hash,
   HeartHandshake,
   MessageCircle,
   ShieldCheck,
@@ -11,7 +12,8 @@ import {
 } from 'lucide-react'
 
 // One place that knows how to present each notification kind: an icon, a
-// tone for the icon badge, the sentence, and where clicking it should go.
+// tone for the icon badge, the sentence, and where clicking it should go:
+// `href` (a #post-<id> link) when there is one item to open, else `view`.
 export function describeNotification(n) {
   const p = n.payload || {}
   const actor = p.actorName
@@ -47,6 +49,7 @@ export function describeNotification(n) {
         actor: actor || 'Someone',
         text: <>liked your post</>,
         view: 'home',
+        href: n.subjectId ? `#post-${n.subjectId}` : null,
       }
     case 'post_comment':
       return {
@@ -55,6 +58,16 @@ export function describeNotification(n) {
         actor: actor || 'Someone',
         text: <>replied to your post</>,
         view: 'home',
+        href: n.subjectId ? `#post-${n.subjectId}` : null,
+      }
+    case 'tag_post':
+      return {
+        icon: Hash,
+        tone: 'blue',
+        actor: actor || 'Someone',
+        text: <>posted in <b>#{p.tag || 'a tag you follow'}</b></>,
+        view: 'home',
+        href: n.subjectId ? `#post-${n.subjectId}` : null,
       }
     case 'mentorship_request':
       return {

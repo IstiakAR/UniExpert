@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, BadgeCheck, Bell, Check, Hash, Users } from 'lucide-react'
+import { ArrowLeft, BadgeCheck, Bell, Check, Clock, Hash, Users } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import EmptyState from './EmptyState'
@@ -129,6 +129,11 @@ export default function TagView({
                 {domainObj?.label || data.tag.domain}
               </p>
               <h1>{data.tag.label}</h1>
+              {data.tag.status === 'pending' && (
+                <p className="tag-pending-note" role="note">
+                  <Clock size={13} /> Awaiting admin approval. Only you can see this tag until it is approved.
+                </p>
+              )}
               <p className="page-subtitle">
                 {data.tag.follower_count || 0} followers · {data.posts.length} posts ·{' '}
                 {data.experts.length} verified experts

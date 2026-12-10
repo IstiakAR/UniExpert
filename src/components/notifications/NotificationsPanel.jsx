@@ -13,12 +13,18 @@ export default function NotificationsPanel({ notifications, unreadCount, onRefre
 
   const list = filter === 'unread' ? notifications.filter((n) => !n.readAt) : notifications
 
-  async function open(n, target) {
+  async function open(n, target, href) {
     if (!n.readAt) {
       await api.markNotificationsRead(n.id).catch(() => {})
       onRefresh()
     }
-    if (target) {
+    if (href) {
+      // The dashboard opens #post-<id> links on hashchange; fire it by hand
+      // when the same link is clicked twice.
+      if (window.location.hash === href) window.dispatchEvent(new HashChangeEvent('hashchange'))
+      else window.location.assign(href)
+      onClose()
+    } else if (target) {
       onNavigate(target)
       onClose()
     }
@@ -98,7 +104,7 @@ export default function NotificationsPanel({ notifications, unreadCount, onRefre
             const pendingInvite = n.kind === 'group_invite' && n.inviteStatus === 'invited'
             return (
               <li key={n.id} className={`notif-item${!n.readAt ? ' is-unread' : ''}`}>
-                <button type="button" className="notif-main" onClick={() => open(n, info.view)}>
+                <button type="button" className="notif-main" onClick={() => open(n, info.view, info.href)}>
                   <span className={`notif-icon notif-icon--${info.tone}`}>
                     <Icon size={16} />
                   </span>

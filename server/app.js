@@ -16,7 +16,7 @@ import {
 } from './auth.js'
 import { attachAdminStatic, createAdminRouter } from './admin-routes.js'
 import { registerOtpRoutes } from './otp.js'
-import { attachTagsToPost, cleanTagList, DOMAIN_IDS, registerTagRoutes } from './tags.js'
+import { attachTagsToPost, cleanTagList, DOMAIN_IDS, notifyTagFollowers, registerTagRoutes } from './tags.js'
 import { registerHelpRoutes } from './help.js'
 import { createNotification, registerNotificationAndReportRoutes } from './notifications.js'
 import { registerBookmarkRoutes } from './bookmarks.js'
@@ -1010,9 +1010,10 @@ export function createApp() {
       query(
         `SELECT id, slug, label, domain, status
          FROM tags
-         WHERE LOWER(slug) LIKE $1 OR LOWER(label) LIKE $1
+         WHERE (LOWER(slug) LIKE $1 OR LOWER(label) LIKE $1)
+           AND (status = 'approved' OR created_by = $2)
          ORDER BY slug ASC LIMIT 10`,
-        [like],
+        [like, req.user?.id ?? -1],
       ),
       query(
         `SELECT id, name, role, department, headline, campus
@@ -1053,6 +1054,7 @@ export function createApp() {
     )
     if (tagSlugs.length > 0 && inserted.rows[0]?.id) {
       await attachTagsToPost(inserted.rows[0].id, domain, tagSlugs, req.user.id)
+      await notifyTagFollowers(inserted.rows[0].id, req.user.id, req.user.name)
     }
     res.status(201).json({ posts: await listPosts(req.user.id) })
   }))

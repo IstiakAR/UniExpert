@@ -56,7 +56,8 @@ export async function listPosts(viewerId, { groupId = null, authorId = null, pos
               (SELECT ARRAY_AGG(t.slug ORDER BY t.slug)
                FROM post_tags pt
                JOIN tags t ON t.id = pt.tag_id
-               WHERE pt.post_id = posts.id),
+               WHERE pt.post_id = posts.id
+                 AND (t.status = 'approved' OR t.created_by = $1)),
               ARRAY[]::text[]
             ) AS post_tags,
             EXISTS(

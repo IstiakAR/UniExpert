@@ -68,6 +68,66 @@ if (isTest && !env.DATABASE_URL && !env.PG_URL && !env.PGDATABASE) {
 
 const databasePoolMax = readInt('DATABASE_POOL_MAX', 10, { min: 1 })
 
+// Canonical public address of the deployed member app.
+//
+// The Google redirect URI has to match the Cloud Console entry exactly, and a
+// mismatch is a hard 400 that no environment variable mistake should be able to
+// cause. So production does not derive it from env at all: this constant is the
+// single source of truth. Change it here (and in the Console) if the app moves
+// to a custom domain.
+const PRODUCTION_ORIGIN = 'https://uniexpert.vercel.app'
+const GOOGLE_CALLBACK_PATH = '/api/auth/google/callback'
+
+function isLoopback(value) {
+  try {
+    const host = new URL(value).hostname.replace(/^\[|\]$/g, '')
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+  } catch {
+    return false
+  }
+}
+
+// Public origin of the member app, used to build the OAuth redirect and to send
+// the browser back after sign-in. A deployed build ignores APP_ORIGIN: it always
+// uses PRODUCTION_ORIGIN. Local development uses the Vite dev server.
+function resolveAppOrigin() {
+  if (isProduction || env.VERCEL) {
+    const configured = (env.APP_ORIGIN || '').trim().replace(/\/$/, '')
+    if (configured && !isLoopback(configured) && configured !== PRODUCTION_ORIGIN) {
+      console.warn(
+        `[config] APP_ORIGIN=${configured} ignored; using ${PRODUCTION_ORIGIN}. ` +
+          'Edit PRODUCTION_ORIGIN in server/config.js to change the public address.',
+      )
+    }
+    return PRODUCTION_ORIGIN
+  }
+
+  const explicit = (env.APP_ORIGIN || '').trim()
+  return explicit ? explicit.replace(/\/$/, '') : 'http://localhost:5173'
+}
+
+const appOrigin = resolveAppOrigin()
+
+// Same rule for the redirect: production always sends the hardcoded URI, so a
+// leftover GOOGLE_REDIRECT_URI (local or otherwise) cannot break sign-in.
+function resolveGoogleRedirectUri(origin) {
+  if (isProduction || env.VERCEL) {
+    const configured = (env.GOOGLE_REDIRECT_URI || '').trim()
+    if (configured && configured !== `${origin}${GOOGLE_CALLBACK_PATH}`) {
+      console.warn(
+        `[config] GOOGLE_REDIRECT_URI=${configured} ignored; using ` +
+          `${origin}${GOOGLE_CALLBACK_PATH}. Fix the Google Cloud Console entry ` +
+          'if it still lists the old URI.',
+      )
+    }
+    return `${origin}${GOOGLE_CALLBACK_PATH}`
+  }
+
+  const explicit = (env.GOOGLE_REDIRECT_URI || '').trim()
+  return explicit || `${origin}${GOOGLE_CALLBACK_PATH}`
+}
+
+
 // Serverless hosts cap request bodies (Vercel rejects anything over ~4.5 MB).
 // Media is stored in Postgres, which needs the decoded size to stay inside the
 // JSON limit after base64 inflation, so the default is deliberately modest and
@@ -102,7 +162,7 @@ export const config = Object.freeze({
   trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
   // Public origin of the member app. Used to build the Google redirect and to
   // send the browser back after sign-in.
-  appOrigin: (env.APP_ORIGIN || 'http://localhost:5173').replace(/\/$/, ''),
+  appOrigin,
   sessionSecret: env.SESSION_SECRET || DEV_SECRET,
   sessionTtlMs: sessionTtlDays * 24 * 60 * 60 * 1000,
   // Google sign-in is optional: when the client id/secret are absent the
@@ -115,10 +175,8 @@ export const config = Object.freeze({
       (env.GOOGLE_CLIENT_ID || '').trim() &&
       (env.GOOGLE_CLIENT_SECRET || '').trim(),
     ),
-    redirectUri: (
-      env.GOOGLE_REDIRECT_URI ||
-      `${env.APP_ORIGIN || 'http://localhost:5173'}/api/auth/google/callback`
-    ).trim(),
+    redirectUri: resolveGoogleRedirectUri(appOrigin),
+    callbackPath: GOOGLE_CALLBACK_PATH,
     // Only these email domains may use Google sign-in. Defaults to the
     // university Workspace domain shown on the login page.
     allowedDomains: (env.GOOGLE_ALLOWED_DOMAINS || 'du.ac.bd')

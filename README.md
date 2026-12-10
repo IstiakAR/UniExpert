@@ -185,8 +185,8 @@ take precedence).
 | `WRITE_RATE_LIMIT_MAX` / `_WINDOW_MS` | `60` / `60000` | Posts and legacy requests per IP. |
 | `RATE_LIMIT_DISABLED` | off | Disable limiters for automated tests only. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client for institutional Gmail sign-in. Empty hides the button. |
-| `GOOGLE_REDIRECT_URI` | `http://localhost:5173/api/auth/google/callback` | Must match the URI registered in Google Cloud exactly. |
-| `APP_ORIGIN` | `http://localhost:5173` | Public member-app URL used to redirect back after sign-in. |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:5173/api/auth/google/callback` | Must match the URI registered in Google Cloud exactly, including scheme and host. On Vercel it defaults to `https://$VERCEL_PROJECT_PRODUCTION_URL/api/auth/google/callback`. |
+| `APP_ORIGIN` | Vercel production domain, else `http://localhost:5173` | Public member-app URL used to redirect back after sign-in. Set it when serving a custom domain. |
 | `GOOGLE_ALLOWED_DOMAINS` | `du.ac.bd` | Comma-separated email domains allowed to use Google sign-in. Subdomains match, so `du.ac.bd` covers `cs.du.ac.bd` and `math.du.ac.bd`. |
 | `GOOGLE_HOSTED_DOMAIN` | empty | Optional Workspace domain passed to Google's account chooser. |
 
@@ -203,7 +203,9 @@ flow, not a shortcut. It is inactive until you supply a Google OAuth client:
    `/api/auth/google/callback` in production.
 3. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and
    `GOOGLE_CLIENT_SECRET`, and set `GOOGLE_REDIRECT_URI` to that exact URI. The
-   default already matches the development setup above.
+   default already matches the development setup above. If a deployed app is
+   still configured with a localhost redirect, the server logs a warning and
+   uses the public origin instead, but fix the variable and the console entry.
 4. Configure the OAuth consent screen; an **Internal** user type keeps it to
    your Workspace. On the consent screen, request the `email`, `profile` and
    `openid` scopes — nothing else.
@@ -383,7 +385,7 @@ the same Express app as a serverless function. Neon provides Postgres.
    | `DATABASE_URL` | Neon pooled connection string |
    | `DIRECT_URL` | Neon direct string (optional; derived otherwise) |
    | `SESSION_SECRET` | 32+ random characters |
-   | `APP_ORIGIN` | `https://your-app.vercel.app` |
+   | `APP_ORIGIN` | `https://your-app.vercel.app` (optional; defaults to the project's production domain) |
    | `GOOGLE_REDIRECT_URI` | `https://your-app.vercel.app/api/auth/google/callback` |
    | `TRUST_PROXY` | `1` |
    | `DATABASE_POOL_MAX` | `2` |

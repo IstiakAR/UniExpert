@@ -22,8 +22,8 @@ import {
   ThumbsUp,
   UserRoundCheck,
 } from 'lucide-react'
-import { api } from '../../lib/api'
-import AccountSettings from './AccountSettings'
+import ModePicker from '../mentorship/ModePicker'
+import { campusDate, modeLabels, sessionDate } from '../mentorship/sessionDisplay'
 import Avatar from './Avatar'
 import Composer from './Composer'
 import EmptyState from './EmptyState'
@@ -268,7 +268,7 @@ export default function ProfileView({
   onRequestRoleChange,
   roleChangeRequest,
   onShareProfile,
-  onEmailChanged,
+  onOpenSettings,
   onLinkGoogle,
   googleLinked = false,
   onOpenMentorship,
@@ -292,45 +292,6 @@ export default function ProfileView({
   const [roleRequestError, setRoleRequestError] = useState('')
   const [mentorshipActionBusy, setMentorshipActionBusy] = useState(false)
   const [mentorshipActionError, setMentorshipActionError] = useState('')
-  const [pwOpen, setPwOpen] = useState(false)
-  const [curPw, setCurPw] = useState('')
-  const [newPw, setNewPw] = useState('')
-  const [pwBusy, setPwBusy] = useState(false)
-  const [pwMsg, setPwMsg] = useState('')
-  const [pwErr, setPwErr] = useState('')
-
-  async function submitPasswordChange(event) {
-    event.preventDefault()
-    if (pwBusy) return
-    setPwErr('')
-    setPwMsg('')
-    if (newPw.length < 8) {
-      setPwErr('New password must be at least 8 characters.')
-      return
-    }
-    setPwBusy(true)
-    try {
-      const res = await api.changePassword(curPw, newPw)
-      setCurPw('')
-      setNewPw('')
-      setPwOpen(false)
-      setPwMsg(res.message || 'Password updated.')
-    } catch (err) {
-      setPwErr(err.message)
-    } finally {
-      setPwBusy(false)
-    }
-  }
-
-  async function handleLogoutAll() {
-    if (!window.confirm('Sign out of all devices including this one?')) return
-    try {
-      await api.logoutAll()
-      window.location.reload()
-    } catch (err) {
-      setPwErr(err.message)
-    }
-  }
   const profilePhotoRef = useRef(null)
   const coverPhotoRef = useRef(null)
   const mentorEditorRef = useRef(null)
@@ -369,21 +330,30 @@ export default function ProfileView({
       : mine
   const profileData = user.profileData || {}
   const canJoinAsMentor =
-    ['alumni', 'faculty'].includes(user.role) && user.status === 'verified'
+    ['alumni', 'faculty', 'expert'].includes(user.role) && user.status === 'verified'
   const savedMentorship = form.profileData.mentorship || {}
   const parsedMentorshipTime = parseMentorshipTimeRange(savedMentorship)
   const mentorshipSettings = {
     enabled: savedMentorship.enabled === true,
     days: Array.isArray(savedMentorship.days) ? savedMentorship.days : [],
+    fixedDate: savedMentorship.fixedDate || '',
+    durationMinutes: savedMentorship.durationMinutes ?? 30,
+    modes: savedMentorship.modes ?? ['text'],
     ...parsedMentorshipTime,
     legacyFreeTime: savedMentorship.freeTime &&
       !(parsedMentorshipTime.startTime && parsedMentorshipTime.endTime)
       ? savedMentorship.freeTime
       : '',
   }
-  const profileMentorshipDays = Array.isArray(profileData.mentorship?.days)
-    ? profileData.mentorship.days
-    : []
+  const savedFixedDate = profileData.mentorship?.fixedDate
+  const today = campusDate()
+  const earliestFixedDate = savedFixedDate && savedFixedDate < today && mentorshipSettings.fixedDate === savedFixedDate
+    ? savedFixedDate
+    : today
+  const profileMentorshipDates = [
+    ...(profileData.mentorship?.days || []),
+    ...(savedFixedDate ? [sessionDate(savedFixedDate)] : []),
+  ]
   const roleLabel = ROLE_LABELS[user.role] || 'Community Member'
   const completionItems = [
     Boolean(user.about),
@@ -433,13 +403,17 @@ export default function ProfileView({
       canJoinAsMentor &&
       mentorshipSettings.enabled &&
       (
-        !mentorshipSettings.days.length ||
+        (!mentorshipSettings.days.length && !mentorshipSettings.fixedDate) ||
         !mentorshipSettings.startTime ||
         !mentorshipSettings.endTime ||
         mentorshipSettings.startTime >= mentorshipSettings.endTime
       )
     ) {
-      setSaveError('Choose at least one available day and a valid start and end time.')
+      setSaveError('Choose at least one weekly day or a fixed date, and a valid start and end time.')
+      return
+    }
+    if (canJoinAsMentor && mentorshipSettings.enabled && !mentorshipSettings.modes.length) {
+      setSaveError('Select at least one mentorship communication mode.')
       return
     }
     setSaving(true)
@@ -453,7 +427,11 @@ export default function ProfileView({
           days: mentorshipSettings.days,
           startTime: mentorshipSettings.startTime,
           endTime: mentorshipSettings.endTime,
+          durationMinutes: Number(mentorshipSettings.durationMinutes),
+          modes: mentorshipSettings.modes,
         }
+        if (mentorshipSettings.fixedDate) profileData.mentorship.fixedDate = mentorshipSettings.fixedDate
+        else delete profileData.mentorship.fixedDate
         delete profileData.mentorship.freeTime
       }
       await onSaveProfile({
@@ -902,7 +880,7 @@ export default function ProfileView({
               {mentorshipSettings.enabled && (
                 <>
                   <fieldset className="mentor-day-picker">
-                    <legend>Days you are available</legend>
+                    <legend>Weekly availability</legend>
                     <div className="mentor-day-options">
                       {MENTOR_DAYS.map((day) => (
                         <label key={day} className={mentorshipSettings.days.includes(day) ? 'is-selected' : undefined}>
@@ -922,6 +900,15 @@ export default function ProfileView({
                     </p>
                   )}
                   <div className="mentor-time-fields">
+                    <label>
+                      Fixed date
+                      <input
+                        type="date"
+                        min={earliestFixedDate}
+                        value={mentorshipSettings.fixedDate}
+                        onChange={(event) => updateMentorship('fixedDate', event.target.value)}
+                      />
+                    </label>
                     <label>
                       From
                       <input
@@ -945,8 +932,20 @@ export default function ProfileView({
                       />
                     </label>
                   </div>
+                  <div className="mentor-slot-settings">
+                    <label>
+                      Session length (min)
+                      <input
+                        type="number" min="5" max="60" required
+                        value={mentorshipSettings.durationMinutes}
+                        onChange={(event) => updateMentorship('durationMinutes', event.target.value)}
+                      />
+                    </label>
+                    <ModePicker modes={Object.keys(modeLabels)} selected={mentorshipSettings.modes}
+                      onChange={(modes) => updateMentorship('modes', modes)} />
+                  </div>
                   <p className="profile-field-hint">
-                    Select a time range. Your available days and hours will appear on your profile and in the mentorship directory.
+                    Choose weekly days, a fixed date, or both. Saving generates slots in Dhaka time.
                   </p>
                 </>
               )}
@@ -1052,27 +1051,31 @@ export default function ProfileView({
               {!ROLE_FIELDS[user.role]?.some(([key]) => profileData[key]) && <p className="profile-field-hint">Add current {user.role === 'student' ? 'study' : user.role === 'alumni' ? 'work' : 'academic'} information to complete your profile.</p>}
             </div>
           </section>
-          {user.status === 'verified' && profileData.mentorship?.enabled && (
+          {canJoinAsMentor && profileData.mentorship?.enabled && (
             <section className="profile-section profile-mentorship-summary">
               <div className="profile-section-head">
                 <h2><UserRoundCheck size={16} /> Mentorship</h2>
                 {onOpenMentorship && (
                   <button type="button" className="profile-link-button" onClick={onOpenMentorship}>
-                    Open mentorship →
+                    My sessions →
                   </button>
                 )}
               </div>
-              <p>You are listed as a mentor. Your availability is visible on your profile.</p>
               <dl className="profile-mentor-availability">
                 <div>
-                  <dt><CalendarDays size={14} /> Available days</dt>
-                  <dd>{profileMentorshipDays.join(', ')}</dd>
+                  <dt><CalendarDays size={14} /> Days and dates</dt>
+                  <dd>{profileMentorshipDates.join(', ')}</dd>
                 </div>
                 <div>
                   <dt><Clock size={14} /> Free time</dt>
                   <dd>{formatMentorshipTimeRange(profileData.mentorship)}</dd>
                 </div>
               </dl>
+              <div className="profile-mentorship-actions">
+                <button type="button" className="button button--primary button--sm" onClick={() => openMentorEditor()}>
+                  <CalendarDays size={14} /> Edit availability
+                </button>
+              </div>
             </section>
           )}
           {HISTORY_SECTIONS[user.role]?.map((section) => (
@@ -1183,8 +1186,8 @@ export default function ProfileView({
                   <p>Your profile is listed in the mentorship directory.</p>
                   <dl className="profile-mentor-availability">
                     <div>
-                      <dt><CalendarDays size={14} /> Available days</dt>
-                      <dd>{profileMentorshipDays.join(', ')}</dd>
+                      <dt><CalendarDays size={14} /> Days and dates</dt>
+                      <dd>{profileMentorshipDates.join(', ')}</dd>
                     </div>
                     <div>
                       <dt><Clock size={14} /> Free time</dt>
@@ -1227,43 +1230,13 @@ export default function ProfileView({
             </section>
           )}
 
-          <section className="profile-section">
-            <div className="profile-section-head">
-              <h2>Account Security</h2>
-            </div>
-            {pwMsg && <p className="notice" role="status">{pwMsg}</p>}
-            {pwErr && <p className="inline-error" role="alert">{pwErr}</p>}
-            {pwOpen ? (
-              <form className="help-ask-form" onSubmit={submitPasswordChange} style={{ marginTop: '0.5rem' }}>
-                <label className="help-field">
-                  <span>Current password</span>
-                  <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} required />
-                </label>
-                <label className="help-field">
-                  <span>New password (8+ chars)</span>
-                  <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={8} required />
-                </label>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button type="submit" className="button button--primary button--sm" disabled={pwBusy}>
-                    {pwBusy ? 'Saving…' : 'Update password'}
-                  </button>
-                  <button type="button" className="button button--ghost button--sm" onClick={() => setPwOpen(false)}>
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" className="button button--ghost button--sm" onClick={() => setPwOpen(true)}>
-                  Change password
-                </button>
-                <button type="button" className="button button--ghost button--sm" onClick={handleLogoutAll}>
-                  Sign out everywhere
-                </button>
-              </div>
-            )}
-            <AccountSettings user={user} onEmailChanged={onEmailChanged} />
-          </section>
+          {onOpenSettings && (
+            <section className="profile-section">
+              <button className="profile-link-button" type="button" onClick={onOpenSettings}>
+                Account settings →
+              </button>
+            </section>
+          )}
         </aside>
       </div>
       </>}

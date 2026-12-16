@@ -89,12 +89,19 @@ export function describeNotification(n) {
         view: 'events',
       }
     case 'mentorship_request':
+    case 'mentorship_slot_changed':
+    case 'mentorship_withdrawn':
       return {
         icon: HeartHandshake,
         tone: 'purple',
         actor: actor || 'A student',
-        text: <>sent you a mentorship request</>,
+        text: n.kind === 'mentorship_request'
+          ? <>sent you a mentorship request</>
+          : n.kind === 'mentorship_slot_changed'
+            ? <>changed the requested mentorship slot</>
+            : <>withdrew their mentorship request</>,
         view: 'mentorship',
+        href: '#mentorship-incoming',
       }
     case 'mentorship_response':
       return {
@@ -103,6 +110,30 @@ export function describeNotification(n) {
         actor: actor || 'Your mentor',
         text: <><b>{p.status || 'updated'}</b> your mentorship request</>,
         view: 'mentorship',
+        href: p.status === 'accepted' ? '#mentorship-sessions' : null,
+      }
+    case 'mentorship_room_invite':
+      return {
+        icon: CalendarDays,
+        tone: 'purple',
+        actor: actor || 'A mentor',
+        text: <>invited you to join a live mentorship room</>,
+        href: n.subjectId ? `#mentorship-booking-${n.subjectId}` : '#mentorship-sessions',
+      }
+    case 'mentorship_booked':
+    case 'mentorship_room_ready':
+    case 'mentorship_reminder':
+      return {
+        icon: CalendarDays,
+        tone: n.kind === 'mentorship_reminder' ? 'amber' : 'purple',
+        text: n.kind === 'mentorship_booked'
+          ? <>New mentorship booking for <b>{p.title}</b></>
+          : n.kind === 'mentorship_room_ready'
+            ? <>The room is ready for <b>{p.title}</b></>
+            : <>Reminder for <b>{p.title}</b> at {new Date(p.startsAt).toLocaleTimeString(undefined, {
+              hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka',
+            })} Dhaka time</>,
+        href: n.subjectId ? `#mentorship-booking-${n.subjectId}` : '#mentorship',
       }
     case 'help_new_question':
       return {

@@ -8,7 +8,6 @@ import {
   Loader2,
   SearchX,
   Send,
-  UserRoundCheck,
   X,
 } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -16,9 +15,14 @@ import Avatar from './Avatar'
 import EmptyState from './EmptyState'
 import PeopleView from './PeopleView'
 import { formatMentorshipTimeRange } from './shared'
+import BookingForm from '../mentorship/BookingForm'
+import SessionsDashboard from '../mentorship/SessionsDashboard'
+import { fixedDateLabel, modeLabels, sessionDate, sessionTime, useMentorshipPolling } from '../mentorship/sessionDisplay'
+import '../mentorship/mentorship.css'
 
 const TABS = [
   { id: 'mentors', label: 'Find a mentor' },
+  { id: 'sessions', label: 'My sessions' },
   { id: 'incoming', label: 'Incoming' },
   { id: 'outgoing', label: 'My requests' },
 ]
@@ -35,13 +39,17 @@ const MENTOR_SKILL_FIELDS = [
 const STATUS_TONE = {
   pending: 'is-pending',
   accepted: 'is-accepted',
-  declined: 'is-declined',
 }
 
+const EMPTY_REQUESTS = { incoming: [], outgoing: [] }
+
 function statusLabel(status) {
-  if (status === 'accepted') return 'Accepted'
-  if (status === 'declined') return 'Declined'
-  return 'Waiting'
+  return status === 'pending' ? 'Waiting for approval' : 'Accepted'
+}
+
+function isOpenRequest(request) {
+  return request && ['pending', 'accepted'].includes(request.status) &&
+    (!request.session || Date.parse(request.session.startsAt) > Date.now())
 }
 
 function getMentorPosition(mentor) {
@@ -93,27 +101,29 @@ function PersonRow({ name, campus, headline }) {
   )
 }
 
-export default function MentorshipView({ user, term, onMessage, postActions }) {
-  const [tab, setTab] = useState('mentors')
+export default function MentorshipView({ user, term, onMessage, postActions, bookingId, initialTab }) {
+  const [tab, setTab] = useState(bookingId ? 'sessions' : initialTab || 'mentors')
   const [mentors, setMentors] = useState([])
-  const [requests, setRequests] = useState({ incoming: [], outgoing: [] })
+  const [requestRefresh, setRequestRefresh] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [profileId, setProfileId] = useState(null)
+  const [booking, setBooking] = useState(null)
+  const [notice, setNotice] = useState('')
 
-  // Compose panel state
-  const [target, setTarget] = useState(null)
-  const [message, setMessage] = useState('')
-  const [sending, setSending] = useState(false)
-  const [formError, setFormError] = useState('')
   const [busyRequest, setBusyRequest] = useState(null)
+  const { data: requestData, error: requestsError } = useMentorshipPolling(api.requests, requestRefresh)
+  const requests = requestData ?? EMPTY_REQUESTS
 
   const isMentor =
     user.role === 'expert' || user.profileData?.mentorship?.enabled === true
-  const canManageIncoming = isMentor || requests.incoming.length > 0
+  const pendingIncoming = requests.incoming.filter((request) => request.status === 'pending')
+  const pendingOutgoing = requests.outgoing.filter((request) => request.status === 'pending')
+  const canManageIncoming = isMentor || pendingIncoming.length > 0
   const tabs = canManageIncoming ? TABS : TABS.filter((item) => item.id !== 'incoming')
   // A role can change while the page is open (profile save); fall back safely.
   const activeTab = tabs.some((item) => item.id === tab) ? tab : 'mentors'
+  const displayedRequests = activeTab === 'incoming' ? pendingIncoming : pendingOutgoing
 
   useEffect(() => {
     if (profileId === null) return undefined
@@ -131,14 +141,9 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
 
   useEffect(() => {
     let alive = true
-    Promise.all([api.experts(), api.requests()])
-      .then(([mentorData, requestData]) => {
-        if (!alive) return
-        setMentors(mentorData.experts || [])
-        setRequests({
-          incoming: requestData.incoming || [],
-          outgoing: requestData.outgoing || [],
-        })
+    api.experts()
+      .then((mentorData) => {
+        if (alive) setMentors(mentorData.experts || [])
       })
       .catch((err) => {
         if (alive) setError(err.message)
@@ -151,12 +156,10 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
     }
   }, [])
 
-  // The expert directory only reports pending requests, so merge in the
-  // requests we loaded to reflect an accepted or declined one without a reload.
-  const statusByExpert = useMemo(() => {
+  const activeRequestsByMentor = useMemo(() => {
     const map = new Map()
     for (const request of requests.outgoing) {
-      map.set(request.expert.id, request.status)
+      if (isOpenRequest(request) && !map.has(request.expert.id)) map.set(request.expert.id, request)
     }
     return map
   }, [requests.outgoing])
@@ -186,53 +189,63 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
       })
   }, [mentors, term, user.id])
 
-  function openCompose(mentor) {
-    setTarget(mentor)
-    setMessage('')
-    setFormError('')
-  }
-
-  async function sendRequest(event) {
-    event.preventDefault()
-    if (!target || sending) return
-    setFormError('')
-    if (message.trim().length < 10) {
-      setFormError('Add a sentence about what you need help with.')
-      return
-    }
-    setSending(true)
-    try {
-      const data = await api.createRequest(target.id, message.trim())
-      setRequests((current) => ({
-        ...current,
-        outgoing: [data.request, ...current.outgoing],
-      }))
-      setTarget(null)
-      setMessage('')
-      setTab('outgoing')
-    } catch (err) {
-      setFormError(err.message)
-    } finally {
-      setSending(false)
-    }
+  function refreshRequests() {
+    setRequestRefresh((current) => current + 1)
   }
 
   async function respond(request, status) {
     if (busyRequest) return
+    setError('')
     setBusyRequest(request.id)
     try {
-      const data = await api.respondToRequest(request.id, status)
-      setRequests((current) => ({
-        ...current,
-        incoming: current.incoming.map((item) =>
-          item.id === request.id ? data.request : item,
-        ),
-      }))
+      const data = await api.respondToRequest(request.id, status, request.session?.bookingId ?? null)
+      refreshRequests()
+      if (data.request.status === 'accepted') setTab('sessions')
+    } catch (err) {
+      setError(err.message)
+      if (err.status === 409) refreshRequests()
+    } finally {
+      setBusyRequest(null)
+    }
+  }
+
+  function openBooking(mentor, request = null, mode = 'request') {
+    setBooking({ mentor, request, mode })
+    setError('')
+    setNotice('')
+    window.scrollTo({ top: 0 })
+  }
+
+  async function withdraw(request) {
+    if (busyRequest || !window.confirm('Withdraw this mentorship request and release its slot?')) return
+    setBusyRequest(request.id)
+    setError('')
+    setNotice('')
+    try {
+      await api.withdrawRequest(request.id)
+      refreshRequests()
+      setNotice('Request withdrawn.')
     } catch (err) {
       setError(err.message)
     } finally {
       setBusyRequest(null)
     }
+  }
+
+  function requestActions(request) {
+    if (request?.status !== 'accepted' || !isOpenRequest(request)) return null
+    return (
+      <>
+        <button type="button" className="button button--ghost button--sm" disabled={busyRequest !== null}
+          onClick={() => openBooking(request.expert, request, 'change')}>
+          {request.session ? 'Change slot' : 'Choose a slot'}
+        </button>
+        <button type="button" className="button button--ghost button--sm" disabled={busyRequest !== null}
+          onClick={() => withdraw(request)}>
+          Withdraw request
+        </button>
+      </>
+    )
   }
 
   return (
@@ -256,9 +269,9 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
         {tabs.map((item) => {
           const count =
             item.id === 'incoming'
-              ? requests.incoming.filter((request) => request.status === 'pending').length
+              ? pendingIncoming.length
               : item.id === 'outgoing'
-                ? requests.outgoing.length
+                ? pendingOutgoing.length
                 : 0
           return (
             <button
@@ -267,7 +280,11 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
               role="tab"
               aria-selected={activeTab === item.id}
               className={activeTab === item.id ? 'is-active' : undefined}
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                setBooking(null)
+                setTab(item.id)
+                if (!busyRequest) refreshRequests()
+              }}
             >
               {item.label}
               {count > 0 && <span className="mentor-tab-count">{count}</span>}
@@ -276,61 +293,31 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
         })}
       </div>
 
-      {error && (
+      {(error || requestsError) && (
         <p className="inline-error" role="alert">
-          {error}
+          {error || requestsError}
         </p>
       )}
+      {notice && <p className="session-notice" role="status">{notice}</p>}
 
-      {target && (
-        <div className="mentor-compose" role="dialog" aria-label={`Request mentorship from ${target.name}`}>
-          <form onSubmit={sendRequest}>
-            <div className="mentor-compose-head">
-              <span className="mentor-compose-icon">
-                <UserRoundCheck size={16} />
-              </span>
-              <div>
-                <strong>Request mentorship</strong>
-                <span>{target.name}</span>
-              </div>
-              <button
-                type="button"
-                className="mentor-compose-close"
-                aria-label="Cancel request"
-                onClick={() => setTarget(null)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <textarea
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              maxLength={500}
-              rows={4}
-              placeholder="What would you like help with? A specific course, a career question, a project review…"
-              aria-label="Message"
-            />
-            <div className="mentor-compose-foot">
-              <span className="mentor-compose-count">{message.length}/500</span>
-              {formError && (
-                <span className="inline-error" role="alert">
-                  {formError}
-                </span>
-              )}
-              <button
-                type="submit"
-                className="button button--primary button--sm"
-                disabled={sending}
-              >
-                {sending ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
-                Send request
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {loading ? (
+      {booking ? (
+        <BookingForm
+          key={booking.request?.id ?? booking.mentor.id}
+          mentor={booking.mentor}
+          mentorshipRequest={booking.request}
+          mode={booking.mode}
+          onClose={() => setBooking(null)}
+          onComplete={() => {
+            refreshRequests()
+            setNotice(booking.mode === 'change' ? 'New slot sent for approval.' : 'Request sent.')
+            setBooking(null)
+            setTab('outgoing')
+          }}
+        />
+      ) : activeTab === 'sessions' ? (
+        <SessionsDashboard user={user} bookingId={bookingId} requestRefresh={requestRefresh} isMentor={isMentor && user.status === 'verified'}
+          requestActions={(id) => requestActions(requests.outgoing.find((request) => request.id === id))} />
+      ) : (activeTab === 'mentors' && loading) || (!requestData && !requestsError) ? (
         <div className="loading-state">
           <span className="spinner" />
           Loading mentorship…
@@ -349,9 +336,7 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
         ) : (
           <div className="mentor-grid">
             {visibleMentors.map((mentor) => {
-              const status =
-                statusByExpert.get(mentor.id) ?? mentor.openRequest?.status
-              const canRequest = !status || status === 'declined'
+              const request = activeRequestsByMentor.get(mentor.id)
               const availability = mentor.profileData?.mentorship
               const availabilityTime = formatMentorshipTimeRange(availability)
               const skills = getMentorSkills(mentor)
@@ -384,7 +369,10 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
                       {Array.isArray(availability.days) && availability.days.length > 0 && (
                         <span><CalendarDays size={14} /> {availability.days.join(', ')}</span>
                       )}
-                      {availabilityTime && (
+                      {availability.fixedDate && (
+                        <span><CalendarDays size={14} /> {fixedDateLabel(availability.fixedDate, availability.days)}</span>
+                      )}
+                      {availabilityTime && (availability.days?.length > 0 || availability.fixedDate) && (
                         <span><Clock size={14} /> {availabilityTime}</span>
                       )}
                     </div>
@@ -401,25 +389,18 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
                       >
                         View profile
                       </button>
-                      {canRequest ? (
+                      {!request ? (
                         <button
                           type="button"
                           className="button button--primary button--sm"
-                          onClick={() => openCompose(mentor)}
+                          onClick={() => openBooking(mentor)}
                         >
                           Request <ArrowRight size={14} />
                         </button>
                       ) : (
-                        <span className={`mentor-status ${STATUS_TONE[status]}`}>
-                          {status === 'pending' ? (
-                            <>
-                              <Clock size={13} /> Request sent
-                            </>
-                          ) : (
-                            <>
-                              <Check size={13} /> Accepted
-                            </>
-                          )}
+                        <span className={`mentor-status ${STATUS_TONE[request.status]}`}>
+                          {request.status === 'pending' ? <Clock size={13} /> : <Check size={13} />}
+                          {statusLabel(request.status)}
                         </span>
                       )}
                     </div>
@@ -431,18 +412,18 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
         )
       ) : (
         <div className="mentor-request-list">
-          {(activeTab === 'incoming' ? requests.incoming : requests.outgoing).length === 0 ? (
+          {displayedRequests.length === 0 ? (
             <EmptyState
               icon={activeTab === 'incoming' ? Inbox : Send}
-              title={activeTab === 'incoming' ? 'No incoming requests' : 'No requests yet'}
+              title="No pending requests"
               message={
                 activeTab === 'incoming'
                   ? 'Students who ask for your guidance will show up here.'
-                  : 'Find a mentor and send your first request.'
+                  : 'Approved requests appear in My sessions.'
               }
             />
           ) : (
-            (activeTab === 'incoming' ? requests.incoming : requests.outgoing).map((request) => {
+            displayedRequests.map((request) => {
               const other = activeTab === 'incoming' ? request.student : request.expert
               return (
                 <article className="mentor-request" key={request.id}>
@@ -450,12 +431,19 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
                     name={other?.name || 'Member'}
                     campus={other?.campus}
                   />
-                  <p className="mentor-request-message">{request.message}</p>
+                  {request.session && (
+                    <div className="session-request-slot">
+                      <strong>{request.session.title}</strong>
+                      <span>{sessionDate(request.session.date)} · {sessionTime(request.session.startsAt, request.session.endsAt)} Dhaka</span>
+                      <span>{request.session.modes.map((mode) => modeLabels[mode]).join(' · ')}</span>
+                    </div>
+                  )}
+                  {request.message !== request.session?.title && <p className="mentor-request-message">{request.message}</p>}
                   <div className="mentor-request-foot">
                     <span className={`mentor-status ${STATUS_TONE[request.status]}`}>
                       {statusLabel(request.status)}
                     </span>
-                    {activeTab === 'incoming' && request.status === 'pending' ? (
+                    {activeTab === 'incoming' && (
                       <span className="mentor-request-actions">
                         <button
                           type="button"
@@ -478,10 +466,6 @@ export default function MentorshipView({ user, term, onMessage, postActions }) {
                           )}
                           Accept
                         </button>
-                      </span>
-                    ) : (
-                      <span className="mentor-request-with">
-                        {activeTab === 'incoming' ? 'From' : 'To'} {other?.name || 'Member'}
                       </span>
                     )}
                   </div>

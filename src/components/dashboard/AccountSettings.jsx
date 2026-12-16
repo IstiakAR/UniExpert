@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { Mail, Trash2 } from 'lucide-react'
+import { KeyRound, LogOut, Mail, Trash2 } from 'lucide-react'
 import { api } from '../../lib/api'
 
-// Change the sign-in email (code sent to the new inbox) and delete the
-// account. Shown inside the profile's "Account Security" section.
 export default function AccountSettings({ user, onEmailChanged }) {
-  const [panel, setPanel] = useState(null) // null | 'email' | 'delete'
+  const [panel, setPanel] = useState(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
 
   // Email change
   const [newEmail, setNewEmail] = useState('')
@@ -29,12 +29,31 @@ export default function AccountSettings({ user, onEmailChanged }) {
   function closePanel() {
     setPanel(null)
     setError('')
+    setCurrentPassword('')
+    setNewPassword('')
     setNewEmail('')
     setEmailPassword('')
     setCodeSent(false)
     setCode('')
     setDeletePassword('')
     setConfirmation('')
+  }
+
+  function changePassword(event) {
+    event.preventDefault()
+    run(async () => {
+      const result = await api.changePassword(currentPassword, newPassword)
+      closePanel()
+      setMessage(result.message || 'Password updated.')
+    })
+  }
+
+  function signOutEverywhere() {
+    if (busy || !window.confirm('Sign out of all devices including this one?')) return
+    run(async () => {
+      await api.logoutAll()
+      window.location.reload()
+    })
   }
 
   async function run(action) {
@@ -84,7 +103,28 @@ export default function AccountSettings({ user, onEmailChanged }) {
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
 
-      {panel === 'email' ? (
+      {panel === 'password' ? (
+        <form className="help-ask-form" onSubmit={changePassword}>
+          <label className="help-field">
+            <span>Current password</span>
+            <input type="password" autoComplete="current-password" value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)} required />
+          </label>
+          <label className="help-field">
+            <span>New password (8+ characters)</span>
+            <input type="password" autoComplete="new-password" minLength={8} value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)} required />
+          </label>
+          <div className="account-settings-actions">
+            <button type="submit" className="button button--primary button--sm" disabled={busy}>
+              {busy ? 'Saving…' : 'Update password'}
+            </button>
+            <button type="button" className="button button--ghost button--sm" onClick={closePanel} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : panel === 'email' ? (
         codeSent ? (
           <form className="help-ask-form" onSubmit={confirmCode}>
             <label className="help-field">
@@ -170,11 +210,17 @@ export default function AccountSettings({ user, onEmailChanged }) {
         </form>
       ) : (
         <div className="account-settings-actions">
-          <button type="button" className="button button--ghost button--sm" onClick={() => openPanel('email')}>
+          <button type="button" className="button button--ghost button--sm" disabled={busy} onClick={() => openPanel('password')}>
+            <KeyRound size={14} /> Change password
+          </button>
+          <button type="button" className="button button--ghost button--sm" disabled={busy} onClick={signOutEverywhere}>
+            <LogOut size={14} /> Sign out everywhere
+          </button>
+          <button type="button" className="button button--ghost button--sm" disabled={busy} onClick={() => openPanel('email')}>
             <Mail size={14} /> Change email
           </button>
           {user.role !== 'admin' && (
-            <button type="button" className="button button--ghost button--sm is-danger" onClick={() => openPanel('delete')}>
+            <button type="button" className="button button--ghost button--sm is-danger" disabled={busy} onClick={() => openPanel('delete')}>
               <Trash2 size={14} /> Delete account
             </button>
           )}

@@ -2,9 +2,9 @@ import { pool } from './db.js'
 import { parseId } from './validation.js'
 import { loadVisiblePost } from './posts/queries.js'
 
-export async function createNotification({ userId, kind, subjectId = null, payload = {} }) {
+export async function createNotification({ userId, kind, subjectId = null, payload = {} }, db = pool) {
   if (!userId) return
-  await pool.query(
+  await db.query(
     `INSERT INTO notifications (user_id, kind, subject_id, payload)
      VALUES ($1, $2, $3, $4)`,
     [userId, kind, subjectId, JSON.stringify(payload)],
@@ -40,7 +40,7 @@ async function reportTargetExists(targetType, targetId, viewerId) {
 }
 
 export function registerNotificationAndReportRoutes(app, { route, requireAuth, writeLimiter }) {
-  // Newest first, `limit` at a time. Pass `before=<id>` (the oldest id shown)
+  // Newest first, `limit` at a time. Pass `before=<id>` (the last item shown)
   // for the next, older page. The unread count covers all notifications.
   app.get('/api/notifications', requireAuth, route(async (req, res) => {
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 20))
@@ -49,7 +49,9 @@ export function registerNotificationAndReportRoutes(app, { route, requireAuth, w
     let olderThan = ''
     if (before) {
       params.push(before)
-      olderThan = 'AND n.id < $3'
+      olderThan = `AND (n.created_at, n.id) < (
+        SELECT created_at, id FROM notifications WHERE id = $3 AND user_id = $1
+      )`
     }
     const [{ rows }, unread] = await Promise.all([
       pool.query(
@@ -60,13 +62,13 @@ export function registerNotificationAndReportRoutes(app, { route, requireAuth, w
            ON n.kind = 'group_invite'
           AND gm.group_id = n.subject_id
           AND gm.user_id = n.user_id
-         WHERE n.user_id = $1 ${olderThan}
-         ORDER BY n.id DESC
+         WHERE n.user_id = $1 AND n.created_at <= now() ${olderThan}
+         ORDER BY n.created_at DESC, n.id DESC
          LIMIT $2`,
         params,
       ),
       pool.query(
-        'SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL',
+        'SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL AND created_at <= now()',
         [req.user.id],
       ),
     ])
@@ -93,12 +95,12 @@ export function registerNotificationAndReportRoutes(app, { route, requireAuth, w
     const id = req.body?.id ? parseId(req.body.id) : null
     if (id) {
       await pool.query(
-        `UPDATE notifications SET read_at = NOW() WHERE id = $1 AND user_id = $2 AND read_at IS NULL`,
+        `UPDATE notifications SET read_at = NOW() WHERE id = $1 AND user_id = $2 AND read_at IS NULL AND created_at <= now()`,
         [id, req.user.id],
       )
     } else {
       await pool.query(
-        `UPDATE notifications SET read_at = NOW() WHERE user_id = $1 AND read_at IS NULL`,
+        `UPDATE notifications SET read_at = NOW() WHERE user_id = $1 AND read_at IS NULL AND created_at <= now()`,
         [req.user.id],
       )
     }

@@ -6,14 +6,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body } = {}) {
+async function request(path, { method = 'GET', body, headers, keepalive, responseType } = {}) {
   let response
   try {
     response = await fetch(path, {
       method,
       credentials: 'include',
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
+      keepalive,
     })
   } catch {
     throw new ApiError(
@@ -22,11 +23,19 @@ async function request(path, { method = 'GET', body } = {}) {
     )
   }
 
+  if (response.ok && responseType === 'blob') return response.blob()
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     throw new ApiError(data.error || 'Something went wrong.', response.status)
   }
   return data
+}
+
+function mentorshipRoom(id, connectionId, suffix = '', options = {}) {
+  return request(`/api/mentorship/bookings/${id}/room${suffix}`, {
+    ...options,
+    headers: { 'X-Mentorship-Connection': connectionId },
+  })
 }
 
 export const api = {
@@ -138,10 +147,31 @@ export const api = {
   experts: (query = '') =>
     request(`/api/experts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   requests: () => request('/api/requests'),
-  createRequest: (expertId, message) =>
-    request('/api/requests', { method: 'POST', body: { expertId, message } }),
-  respondToRequest: (id, status) =>
-    request(`/api/requests/${id}`, { method: 'PATCH', body: { status } }),
+  createRequest: (body) => request('/api/requests', { method: 'POST', body }),
+  respondToRequest: (id, status, bookingId) =>
+    request(`/api/requests/${id}`, { method: 'PATCH', body: { status, bookingId } }),
+  changeRequestSlot: (id, body) => request(`/api/requests/${id}/slot`, { method: 'PATCH', body }),
+  withdrawRequest: (id) => request(`/api/requests/${id}`, { method: 'DELETE' }),
+  mentorSlots: (id) => request(`/api/mentorship/mentors/${id}/slots`),
+  mentorshipDashboard: () => request('/api/mentorship/dashboard'),
+  openMentorshipRoom: (id) => request(`/api/mentorship/days/${id}/room`, { method: 'POST' }),
+  joinMentorshipRoom: (id) => request(`/api/mentorship/bookings/${id}/room/join`, { method: 'POST' }),
+  mentorshipRoom: (id, connectionId) => mentorshipRoom(id, connectionId),
+  leaveMentorshipRoom: (id, connectionId) => mentorshipRoom(id, connectionId, '', { method: 'DELETE', keepalive: true }),
+  sendMentorshipMessage: (id, connectionId, body, attachment) =>
+    mentorshipRoom(id, connectionId, '/messages', { method: 'POST', body: { body, attachment } }),
+  mentorshipAttachment: (id, connectionId, messageId) =>
+    mentorshipRoom(id, connectionId, `/messages/${messageId}/attachment`, { responseType: 'blob' }),
+  changeRoomCapacity: (id, connectionId, capacity) =>
+    mentorshipRoom(id, connectionId, '/capacity', { method: 'PATCH', body: { capacity } }),
+  extendMentorshipRoom: (id, connectionId, minutes) =>
+    mentorshipRoom(id, connectionId, '/extend', { method: 'POST', body: { minutes } }),
+  inviteMentorshipGuest: (id, connectionId, userId, invite) =>
+    mentorshipRoom(id, connectionId, `/guests/${userId}`, { method: invite ? 'POST' : 'DELETE' }),
+  setMentorshipMedia: (id, connectionId, enabled) =>
+    mentorshipRoom(id, connectionId, '/media', { method: 'POST', body: { enabled } }),
+  sendMentorshipSignal: (id, connectionId, body) =>
+    mentorshipRoom(id, connectionId, '/signal', { method: 'POST', body }),
 
   similarHelp: (domain = '', q = '') => {
     const params = new URLSearchParams()

@@ -1,4 +1,5 @@
 import express from 'express'
+import { isDeepStrictEqual } from 'node:util'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -25,6 +26,10 @@ import { registerEventRoutes } from './events.js'
 import { registerPeopleRoutes } from './people.js'
 import { registerAccountRoutes } from './account.js'
 import { registerMessagingRoutes } from './messaging.js'
+import { registerMentorshipRoutes } from './mentorship.js'
+import { registerMentorshipRequestRoutes } from './mentorship-requests.js'
+import { profileScheduleForDate, syncProfileAvailability } from './mentorship-availability.js'
+import { campusDate, parseModes } from './mentorship-schedule.js'
 import { config } from './config.js'
 import {
   STATE_COOKIE,
@@ -47,7 +52,6 @@ import { getVisiblePost, listComments, listPosts, listPostsFor, loadVisiblePost 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/
 const ROLES = ['student', 'faculty', 'alumni', 'expert']
 const REGISTRATION_DEPARTMENTS = ['CSE', 'Pharmacy', 'Law', 'Finance', 'Math']
-const RESPONSE_STATUSES = ['accepted', 'declined']
 const PROFILE_STRING_FIELDS = new Set([
   'gender', 'dateOfBirth', 'phone', 'currentStatus', 'degreeProgram',
   'currentYearSemester', 'expectedGraduationYear', 'studyStatus',
@@ -100,6 +104,14 @@ function cleanProfileData(value) {
       if (typeof item.freeTime === 'string' && item.freeTime.trim()) {
         mentorship.freeTime = item.freeTime.trim().slice(0, 160)
       }
+      if (Object.hasOwn(item, 'durationMinutes')) {
+        mentorship.durationMinutes = Number.isInteger(item.durationMinutes) ? item.durationMinutes : null
+      }
+      if (Object.hasOwn(item, 'modes')) mentorship.modes = parseModes(item.modes)
+      if (item.fixedDate != null && item.fixedDate !== '') {
+        const date = asString(item.fixedDate).trim()
+        mentorship.fixedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+      }
       result.mentorship = mentorship
     } else if (key === 'profilePhoto' || key === 'coverPhoto') {
       if (
@@ -126,10 +138,12 @@ function profileDataForPublic(row) {
   const data = cleanProfileData(row.profile_data)
   if (
     row.status !== 'verified' ||
-    !['alumni', 'faculty'].includes(row.role) ||
+    !['alumni', 'faculty', 'expert'].includes(row.role) ||
     !data.mentorship?.enabled
   ) {
     delete data.mentorship
+  } else if (data.mentorship.fixedDate && data.mentorship.fixedDate < campusDate(Date.now())) {
+    delete data.mentorship.fixedDate
   }
   if (!data.emailVisible) delete data.email
   if (!data.phoneVisible) delete data.phone
@@ -262,37 +276,6 @@ function requireAuth(req, res, next) {
   if (!req.user) return fail(res, 401, 'Please sign in to continue.')
   next()
 }
-
-async function requestRow(id) {
-  const { rows } = await query(
-    `SELECT requests.*,
-            student.name AS student_name, student.campus AS student_campus,
-            expert.name AS expert_name, expert.campus AS expert_campus
-     FROM requests
-     JOIN users AS student ON student.id = requests.student_id
-     JOIN users AS expert  ON expert.id  = requests.expert_id
-     WHERE requests.id = $1`,
-    [id],
-  )
-  return rows[0]
-}
-
-const shapeRequest = (row) => ({
-  id: row.id,
-  message: row.message,
-  status: row.status,
-  createdAt: row.created_at,
-  student: {
-    id: row.student_id,
-    name: row.student_name,
-    campus: row.student_campus,
-  },
-  expert: {
-    id: row.expert_id,
-    name: row.expert_name,
-    campus: row.expert_campus,
-  },
-})
 
 // Express 5 forwards rejected promises, but wrapping keeps the intent obvious
 // and works the same if a handler is ever called directly.
@@ -867,22 +850,32 @@ export function createApp() {
     if (role !== req.user.role) {
       return fail(res, 409, 'Role changes need an appointment letter and admin approval. Submit a role change request instead.')
     }
+    const canManageMentorship = ['alumni', 'faculty', 'expert'].includes(role) && req.user.status === 'verified'
     if (profileData.mentorship?.enabled) {
-      if (!['alumni', 'faculty'].includes(role) || req.user.status !== 'verified') {
-        return fail(res, 403, 'Only verified alumni and faculty can join as mentors.')
+      if (!canManageMentorship) {
+        return fail(res, 403, 'Only verified alumni, faculty, and experts can configure mentorship availability.')
       }
-      const { startTime, endTime, freeTime } = profileData.mentorship
+      const { startTime, endTime, freeTime, durationMinutes, modes, fixedDate, days } = profileData.mentorship
       const validRange =
         MENTORSHIP_TIME_RE.test(startTime) &&
         MENTORSHIP_TIME_RE.test(endTime) &&
         startTime < endTime
-      const hasTimeFields = Boolean(startTime || endTime)
+      const hasTimeFields = Boolean(startTime || endTime || fixedDate)
+      if (fixedDate === null) return fail(res, 400, 'Choose a valid fixed date.')
       if (
-        !profileData.mentorship.days.length ||
+        (!days.length && !fixedDate) ||
         (hasTimeFields ? !validRange : !freeTime)
       ) {
-        return fail(res, 400, 'Choose at least one available day and a valid time range.')
+        return fail(res, 400, 'Choose at least one weekly day or a fixed date, and a valid time range.')
       }
+      if (durationMinutes !== undefined) {
+        const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+        if (!validRange || !Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 60 ||
+            durationMinutes > minutes(endTime) - minutes(startTime)) {
+          return fail(res, 400, 'Choose a session length from 5 to 60 minutes that fits your availability.')
+        }
+      }
+      if (modes === null) return fail(res, 400, 'Select at least one mentorship communication mode.')
       if (validRange) delete profileData.mentorship.freeTime
     } else {
       delete profileData.mentorship
@@ -891,16 +884,36 @@ export function createApp() {
       return fail(res, 400, 'Your profile details are too large to save.')
     }
 
-    const { rows } = await query(
-      `UPDATE users
-       SET name = $1, about = $2, headline = $3, department = $4, study_year = $5,
-           location = $6, interests = $7, role = $8, profile_data = $9,
-           updated_at = now()
-       WHERE id = $10
-       RETURNING ${USER_WITH_GOOGLE}`,
-      [name, about, headline, department, studyYear, location, interests, role, profileData, req.user.id],
-    )
-    res.json({ user: privateUser(rows[0]) })
+    const result = await transaction(async (db) => {
+      const { rows: [previous] } = await db.query(
+        'SELECT profile_data, mentorship_generated_on FROM users WHERE id = $1 FOR NO KEY UPDATE', [req.user.id],
+      )
+      const now = Date.now()
+      const settings = canManageMentorship ? profileData.mentorship : undefined
+      if (settings?.fixedDate && settings.fixedDate !== previous?.profile_data?.mentorship?.fixedDate &&
+          !profileScheduleForDate(settings, settings.fixedDate, now)) {
+        return { error: 'Choose a fixed date within the next year with time for at least one future slot.' }
+      }
+      const { rows: [saved] } = await db.query(
+        `UPDATE users
+         SET name = $1, about = $2, headline = $3, department = $4, study_year = $5,
+             location = $6, interests = $7, role = $8, profile_data = $9,
+             updated_at = now()
+         WHERE id = $10 RETURNING ${USER_WITH_GOOGLE}`,
+        [name, about, headline, department, studyYear, location, interests, role, profileData, req.user.id],
+      )
+      if (previous?.profile_data?.mentorship || profileData.mentorship) {
+        const date = campusDate(now)
+        if (previous?.mentorship_generated_on !== date ||
+            !isDeepStrictEqual(previous?.profile_data?.mentorship, settings)) {
+          await syncProfileAvailability(db, req.user.id, settings, now)
+          await db.query('UPDATE users SET mentorship_generated_on = $2 WHERE id = $1', [req.user.id, date])
+        }
+      }
+      return { user: saved }
+    })
+    if (result.error) return fail(res, 400, result.error)
+    res.json({ user: privateUser(result.user) })
   }))
 
   app.get('/api/role-change-requests/mine', requireAuth, route(async (req, res) => {
@@ -985,8 +998,10 @@ export function createApp() {
     const pendingByExpert = new Map()
     if (req.user) {
       const pending = await query(
-        `SELECT id, expert_id, status FROM requests
-         WHERE student_id = $1 AND status = 'pending'`,
+        `SELECT r.id, r.expert_id, r.status FROM requests r
+         LEFT JOIN mentorship_bookings b ON b.request_id = r.id
+         LEFT JOIN mentorship_slots s ON s.id = b.slot_id
+         WHERE r.student_id = $1 AND r.status = 'pending' AND (s.id IS NULL OR s.starts_at > clock_timestamp())`,
         [req.user.id],
       )
       for (const row of pending.rows) {
@@ -1259,134 +1274,9 @@ export function createApp() {
 
   // ---------- Mentorship ----------
 
-  app.get('/api/requests', requireAuth, route(async (req, res) => {
-    const incoming = (
-      await query(
-        `SELECT requests.*,
-                student.name AS student_name, student.campus AS student_campus,
-                expert.name AS expert_name, expert.campus AS expert_campus
-         FROM requests
-         JOIN users AS student ON student.id = requests.student_id
-         JOIN users AS expert  ON expert.id  = requests.expert_id
-         WHERE requests.expert_id = $1 ORDER BY requests.id DESC`,
-        [req.user.id],
-      )
-    ).rows.map(shapeRequest)
+  registerMentorshipRoutes(app, { route, requireAuth, writeLimiter })
 
-    const outgoing = (
-      await query(
-        `SELECT requests.*,
-                student.name AS student_name, student.campus AS student_campus,
-                expert.name AS expert_name, expert.campus AS expert_campus
-         FROM requests
-         JOIN users AS student ON student.id = requests.student_id
-         JOIN users AS expert  ON expert.id  = requests.expert_id
-         WHERE requests.student_id = $1 ORDER BY requests.id DESC`,
-        [req.user.id],
-      )
-    ).rows.map(shapeRequest)
-
-    res.json({ incoming, outgoing })
-  }))
-
-  app.post('/api/requests', writeLimiter, requireAuth, route(async (req, res) => {
-    const expertId = parseId(req.body?.expertId)
-    const message = asString(req.body?.message).trim()
-
-    if (!expertId) return fail(res, 400, 'Pick a mentor to request.')
-    if (message.length < 10) {
-      return fail(res, 400, 'Add a sentence about what you need help with.')
-    }
-    if (message.length > 500) {
-      return fail(res, 400, 'Keep the note under 500 characters.')
-    }
-
-    const expertResult = await query(
-      `SELECT * FROM users
-       WHERE id = $1 AND status = 'verified'
-         AND (
-           role = 'expert'
-           OR (
-             role IN ('alumni', 'faculty')
-             AND profile_data->'mentorship'->>'enabled' = 'true'
-           )
-         )`,
-      [expertId],
-    )
-    const expert = expertResult.rows[0]
-    if (!expert || expert.status !== 'verified') {
-      return fail(res, 404, 'That mentor could not be found.')
-    }
-    if (expert.id === req.user.id) {
-      return fail(res, 400, 'You cannot request mentorship from yourself.')
-    }
-
-    const duplicate = await query(
-      `SELECT id FROM requests
-       WHERE student_id = $1 AND expert_id = $2 AND status = 'pending'`,
-      [req.user.id, expertId],
-    )
-    if (duplicate.rows[0]) {
-      return fail(
-        res,
-        409,
-        'You already have a pending request with this mentor.',
-      )
-    }
-
-    const { rows } = await query(
-      `INSERT INTO requests (student_id, expert_id, message)
-       VALUES ($1, $2, $3) RETURNING id`,
-      [req.user.id, expertId, message],
-    )
-
-    await createNotification({
-      userId: expertId,
-      kind: 'mentorship_request',
-      subjectId: rows[0].id,
-      payload: { actorName: req.user.name },
-    })
-
-    res.status(201).json({
-      request: shapeRequest(await requestRow(rows[0].id)),
-    })
-  }))
-
-  app.patch('/api/requests/:id', requireAuth, route(async (req, res) => {
-    const requestId = parseId(req.params.id)
-    if (!requestId) return fail(res, 400, 'That request id is invalid.')
-
-    const status = asString(req.body?.status)
-    if (!RESPONSE_STATUSES.includes(status)) {
-      return fail(res, 400, 'Status must be accepted or declined.')
-    }
-
-    const { rows } = await query('SELECT * FROM requests WHERE id = $1', [
-      requestId,
-    ])
-    const row = rows[0]
-    if (!row) return fail(res, 404, 'That request no longer exists.')
-    if (row.expert_id !== req.user.id && req.user.role !== 'admin') {
-      return fail(res, 403, 'Only the requested mentor can respond.')
-    }
-    if (row.status !== 'pending') {
-      return fail(res, 409, 'This request has already been answered.')
-    }
-
-    await query('UPDATE requests SET status = $1 WHERE id = $2', [
-      status,
-      row.id,
-    ])
-    if (row.student_id !== req.user.id) {
-      await createNotification({
-        userId: row.student_id,
-        kind: 'mentorship_response',
-        subjectId: row.id,
-        payload: { actorName: req.user.name, status },
-      })
-    }
-    res.json({ request: shapeRequest(await requestRow(row.id)) })
-  }))
+  registerMentorshipRequestRoutes(app, { route, requireAuth, writeLimiter })
 
   // ---------- Admin console static files (production) ----------
 

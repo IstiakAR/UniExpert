@@ -16,6 +16,7 @@ import EmptyState from './EmptyState'
 import './PeopleView.css'
 import PostCard from './PostCard'
 import { formatMentorshipTimeRange } from './shared'
+import { sessionDate } from '../mentorship/sessionDisplay'
 
 const ROLES = [
   { value: 'student', label: 'Student' },
@@ -304,14 +305,24 @@ export default function PeopleView({
                   <h3>Mentorship</h3>
                   <p>{person.name} is available as a mentor.</p>
                   <dl className="people-details">
-                    <div>
-                      <dt><CalendarDays size={13} /> Available days</dt>
-                      <dd>{person.profileData.mentorship.days.join(', ')}</dd>
-                    </div>
-                    <div>
-                      <dt><Clock size={13} /> Free time</dt>
-                      <dd>{formatMentorshipTimeRange(person.profileData.mentorship)}</dd>
-                    </div>
+                    {person.profileData.mentorship.days.length > 0 && (
+                      <div>
+                        <dt><CalendarDays size={13} /> Weekly availability</dt>
+                        <dd>{person.profileData.mentorship.days.join(', ')}</dd>
+                      </div>
+                    )}
+                    {person.profileData.mentorship.fixedDate && (
+                      <div>
+                        <dt><CalendarDays size={13} /> Fixed date</dt>
+                        <dd>{sessionDate(person.profileData.mentorship.fixedDate)}</dd>
+                      </div>
+                    )}
+                    {(person.profileData.mentorship.days.length > 0 || person.profileData.mentorship.fixedDate) && (
+                      <div>
+                        <dt><Clock size={13} /> Free time</dt>
+                        <dd>{formatMentorshipTimeRange(person.profileData.mentorship)}</dd>
+                      </div>
+                    )}
                   </dl>
                 </section>
               )}

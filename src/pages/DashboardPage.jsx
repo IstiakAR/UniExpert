@@ -3,6 +3,7 @@ import { RefreshCw, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { promptReport } from '../lib/report'
 import { historyDepth, pageHash, parseRoute } from '../lib/route'
+import AccountSettings from '../components/dashboard/AccountSettings'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
 import GroupsPage from '../components/groups/GroupsPage'
@@ -54,6 +55,8 @@ export default function DashboardPage({
   const [openThreadId, setOpenThreadId] = useState(null)
   const [groupToOpen, setGroupToOpen] = useState(initialRoute.groupId ?? null)
   const [eventToOpen, setEventToOpen] = useState(initialRoute.eventId ?? null)
+  const [mentorshipBooking, setMentorshipBooking] = useState(initialRoute.bookingId ?? null)
+  const [mentorshipTab, setMentorshipTab] = useState(initialRoute.mentorshipTab)
   const [messageTarget, setMessageTarget] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(user.id))
   const [loading, setLoading] = useState(true)
@@ -113,6 +116,8 @@ export default function DashboardPage({
     if (next === 'tag') setActiveTagSlug(route.tagSlug)
     setGroupToOpen(next === 'groups' ? route.groupId ?? null : null)
     setEventToOpen(next === 'events' ? route.eventId ?? null : null)
+    setMentorshipBooking(next === 'mentorship' ? route.bookingId ?? null : null)
+    setMentorshipTab(route.mentorshipTab)
     if (next !== 'messages') setMessageTarget(null)
     setOpenThreadId(null)
     if (next === 'home' && route.postId) openSharedPost(route.postId)
@@ -464,6 +469,7 @@ export default function DashboardPage({
         onOpenTag={openTag}
         onOpenPerson={openPerson}
         onOpenProfile={() => openView('profile')}
+        onOpenSettings={() => openView('settings')}
         onOpenBookmarks={() => openView('bookmarks')}
         onSignOut={onSignOut}
       />
@@ -476,11 +482,8 @@ export default function DashboardPage({
         }
       >
         <LeftSidebar
-          user={profile}
           activeView={view}
           onView={openView}
-          activeCategory={view === 'home' ? category : null}
-          onCategory={openCategory}
           onSignOut={onSignOut}
         />
 
@@ -500,11 +503,24 @@ export default function DashboardPage({
 
           {view === 'mentorship' ? (
             <MentorshipView
+              key={mentorshipBooking ?? mentorshipTab ?? 'mentorship'}
+              bookingId={mentorshipBooking}
+              initialTab={mentorshipTab}
               postActions={postActions}
               user={profile}
               term={query}
               onMessage={messagePerson}
             />
+          ) : view === 'settings' ? (
+            <div className="content-column">
+              <section className="page-head"><h1>Settings</h1></section>
+              <section className="profile-section account-security-panel" aria-labelledby="account-security-title">
+                <div className="profile-section-head">
+                  <h2 id="account-security-title">Account Security</h2>
+                </div>
+                <AccountSettings user={profile} onEmailChanged={(next) => next && setProfile(next)} />
+              </section>
+            </div>
           ) : view === 'messages' ? (
             <MessengerView
               user={profile}
@@ -579,8 +595,8 @@ export default function DashboardPage({
               onRequestRoleChange={handleRoleChangeRequest}
               roleChangeRequest={roleChangeRequest}
               onShareProfile={handleShareProfile}
-              onEmailChanged={(next) => next && setProfile(next)}
-              onOpenMentorship={() => openView('mentorship')}
+              onOpenSettings={() => openView('settings')}
+              onOpenMentorship={() => openView('#mentorship-sessions')}
               onLinkGoogle={() => window.location.assign('/api/auth/google/start')}
               googleLinked={Boolean(profile.googleLinked)}
               onCreate={handleCreatePost}

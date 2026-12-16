@@ -185,8 +185,8 @@ take precedence).
 | `WRITE_RATE_LIMIT_MAX` / `_WINDOW_MS` | `60` / `60000` | Posts and legacy requests per IP. |
 | `RATE_LIMIT_DISABLED` | off | Disable limiters for automated tests only. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client for institutional Gmail sign-in. Empty hides the button. |
-| `GOOGLE_REDIRECT_URI` | `http://localhost:5173/api/auth/google/callback` | Must match the URI registered in Google Cloud exactly, including scheme and host. On Vercel it defaults to `https://$VERCEL_PROJECT_PRODUCTION_URL/api/auth/google/callback`. |
-| `APP_ORIGIN` | Vercel production domain, else `http://localhost:5173` | Public member-app URL used to redirect back after sign-in. Set it when serving a custom domain. |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:5173/api/auth/google/callback` | Development only. A deployed build ignores it and always sends `https://uniexpert.vercel.app/api/auth/google/callback`, hardcoded in `server/config.js`. |
+| `APP_ORIGIN` | `http://localhost:5173` | Public member-app URL used to redirect back after sign-in. Ignored in production, where `PRODUCTION_ORIGIN` in `server/config.js` wins. |
 | `GOOGLE_ALLOWED_DOMAINS` | `du.ac.bd` | Comma-separated email domains allowed to use Google sign-in. Subdomains match, so `du.ac.bd` covers `cs.du.ac.bd` and `math.du.ac.bd`. |
 | `GOOGLE_HOSTED_DOMAIN` | empty | Optional Workspace domain passed to Google's account chooser. |
 
@@ -286,14 +286,39 @@ the suite somewhere else. The role that creates the test database needs
   carries one tag and tags map to a category. Groups are private communities
   with membership (`groups` / `group_members` tables exist, no routes yet), so
   the Groups page only shows an honest empty state and never invents members.
-- **Mentorship** — the member app calls the existing `/api/experts` and
-  `/api/requests` routes: students browse verified mentors, send a request with
-  a note, and verified mentors accept or decline incoming ones. No new server
-  code was needed.
+- **Mentorship** — verified mentors set weekly days, a one-time fixed date, or
+  both in **My Profile**, along with hours, session length, and communication
+  modes. Saving generates slots for the next four weeks of recurring
+  availability and for the fixed date, with a 10-minute break between hourly
+  blocks. All schedules use Dhaka time.
+  Confirmed sessions keep their times. Vacant slots outside the updated
+  availability are withdrawn.
+  Participants choose **Request**, pick a slot, and submit their communication
+  modes and any discussion notes. The slot is reserved pending mentor approval.
+  Pending requests appear in **My requests**. After approval, participants can
+  change or withdraw the session in **My sessions** before the slot begins.
+  Changes request approval for the new time. Declining or withdrawing releases
+  the reserved time.
+  **My sessions → Upcoming and active** shows availability windows, booked
+  sessions, and accepted requests awaiting a booking. Mentors can create the room
+  during the scheduled window. Confirmed participants receive in-app room
+  notifications and a reminder 10 minutes before their slot. Signed-in
+  participants can join directly from their booking during that slot. The room
+  supports chat attachments and calls according to the booked communication
+  modes. The host can start alone, reserve space for up to six learners, invite
+  people with approved requests, and add time within their availability when
+  the extension leaves existing reservations free. The same page shows
+  upcoming bookings and session history.
 - **Messages** — the `conversations` / `messages` tables exist, but no HTTP
   routes do. The Messages page is a labelled local preview that keeps threads in
   `localStorage` (`uniexpert:preview-messages:<userId>`); nothing is sent to
   another person until a messaging API is added.
+
+Audio and video use WebRTC on HTTPS or localhost. To support networks that
+require a relay, set `MENTORSHIP_TURN_URL` to the deployment's TURN URL or
+comma-separated URLs and `MENTORSHIP_TURN_SECRET` to its TURN REST shared
+secret. The API issues time-limited relay credentials when participants join.
+Apply the usual database migration before deploying the serverless API.
 
 ## API
 

@@ -437,66 +437,6 @@
   background: var(--purple-soft);
 }
 
-.sidebar-section-head h2 {
-  margin: 0 0 0.5rem;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.sidebar-group-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-
-.sidebar-group-list button {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  padding: 0.35rem 0.4rem;
-  border: 0;
-  border-radius: 6px;
-  font-size: 0.76rem;
-  font-weight: 650;
-  text-align: left;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.sidebar-group-list button:hover {
-  color: var(--purple);
-  background: var(--surface-soft);
-}
-
-.sidebar-group-list button.is-active {
-  color: var(--purple-deep);
-  background: var(--purple-soft);
-}
-
-.sidebar-group-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.45rem;
-  height: 1.45rem;
-  border-radius: 5px;
-  color: var(--purple);
-  background: var(--purple-soft);
-}
-
-.sidebar-group-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sidebar-foot {
   margin-top: auto;
   padding-top: 0.85rem;
@@ -2089,7 +2029,7 @@
 
 .mentor-time-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.6rem;
 }
 
@@ -2396,11 +2336,11 @@
   font-size: 0.82rem;
 }
 
-.profile-mentorship-summary > p {
-  margin: 0;
-  font-size: 0.72rem;
-  line-height: 1.5;
-  color: var(--muted);
+.mentor-slot-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), auto));
+  align-items: end;
+  gap: 0.65rem;
 }
 
 .profile-mentorship-controls > p {
@@ -3201,116 +3141,6 @@
   gap: 0.4rem;
 }
 
-.mentor-request-with {
-  font-size: 0.7rem;
-  font-weight: 650;
-  color: var(--faint);
-}
-
-.mentor-compose {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  padding: 0.9rem;
-  border: 1px solid rgba(109, 40, 217, 0.35);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: 0 12px 26px -20px rgba(36, 26, 53, 0.5);
-}
-
-.mentor-compose form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.mentor-compose-head {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-}
-
-.mentor-compose-head > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.mentor-compose-head strong {
-  font-size: 0.82rem;
-  font-weight: 800;
-}
-
-.mentor-compose-head span {
-  font-size: 0.7rem;
-  color: var(--muted);
-}
-
-.mentor-compose-icon {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 7px;
-  color: var(--purple);
-  background: var(--purple-soft);
-}
-
-.mentor-compose-close {
-  display: grid;
-  place-items: center;
-  margin-left: auto;
-  padding: 0.3rem;
-  border: 0;
-  border-radius: 6px;
-  color: var(--faint);
-  background: transparent;
-  cursor: pointer;
-}
-
-.mentor-compose-close:hover {
-  color: var(--danger);
-  background: #fff2f0;
-}
-
-.mentor-compose textarea {
-  display: block;
-  width: 100%;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  font-size: 0.79rem;
-  line-height: 1.6;
-  color: var(--ink);
-  background: var(--surface-soft);
-  outline: none;
-  resize: vertical;
-}
-
-.mentor-compose textarea:focus {
-  border-color: rgba(109, 40, 217, 0.5);
-}
-
-.mentor-compose-foot {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.mentor-compose-count {
-  font-size: 0.68rem;
-  font-weight: 650;
-  color: var(--faint);
-}
-
-.mentor-compose-foot .inline-error {
-  margin: 0;
-}
-
-.mentor-compose-foot .button {
-  margin-left: auto;
-}
-
 /* ---------- Messenger ---------- */
 
 .messenger-preview-note {
@@ -3645,9 +3475,6 @@
     box-shadow: inset 0 -3px 0 var(--purple);
   }
 
-  .mentor-compose-foot {
-    flex-wrap: wrap;
-  }
 }
 
 @media (max-width: 640px) {
@@ -3688,7 +3515,6 @@
 .dash .rail-card,
 .dash .mentor-card,
 .dash .mentor-request,
-.dash .mentor-compose,
 .dash .profile-card,
 .dash .profile-section,
 .dash .profile-interests-card,
@@ -3790,7 +3616,6 @@
 .dash .header-profile-button,
 .dash .popover-item,
 .dash .sidebar-nav button,
-.dash .sidebar-group-list button,
 .dash .button,
 .dash .post-action,
 .dash .post-tag,
@@ -3835,7 +3660,6 @@
 }
 
 .dash .sidebar-nav button:hover,
-.dash .sidebar-group-list button:hover,
 .dash .popover-item:hover,
 .dash .messenger-list button:hover {
   transform: translateX(4px);
@@ -4499,7 +4323,11 @@
   background: #fef3f2;
 }
 
-/* ---------- Account settings (email change, delete account) ---------- */
+/* ---------- Account settings ---------- */
+
+.account-security-panel {
+  width: min(100%, 33rem);
+}
 
 .account-settings {
   display: grid;

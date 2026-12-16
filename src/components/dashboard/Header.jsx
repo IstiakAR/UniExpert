@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, ChevronDown, GraduationCap, LogOut, Search } from 'lucide-react'
+import { Bell, ChevronDown, GraduationCap, LogOut, Search, Settings } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import NotificationsPanel from '../notifications/NotificationsPanel'
@@ -19,6 +19,7 @@ export default function Header({
   onOpenTag,
   onOpenPerson,
   onOpenProfile,
+  onOpenSettings,
   onOpenBookmarks,
   onSignOut,
 }) {
@@ -56,8 +57,11 @@ export default function Header({
       .then((res) => {
         const fresh = res.notifications || []
         setNotifications((prev) => {
-          const oldest = fresh.length ? Math.min(...fresh.map((n) => Number(n.id))) : Infinity
-          return [...fresh, ...prev.filter((n) => Number(n.id) < oldest)]
+          const last = fresh.at(-1)
+          if (!last || !olderLoadedRef.current) return fresh
+          const seen = new Set(fresh.map((n) => n.id))
+          return [...fresh, ...prev.filter((n) => !seen.has(n.id) &&
+            (n.createdAt < last.createdAt || (n.createdAt === last.createdAt && n.id < last.id)))]
         })
         // Once older pages are loaded, "load older" depends on those, not on
         // the newest page.
@@ -322,6 +326,16 @@ export default function Header({
                   }}
                 >
                   Bookmarks
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onOpenSettings()
+                    setProfileOpen(false)
+                  }}
+                >
+                  <Settings size={15} /> Settings
                 </button>
                 <button
                   type="button"

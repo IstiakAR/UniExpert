@@ -20,6 +20,7 @@ export const PAGES = new Set([
   'messages',
   'bookmarks',
   'profile',
+  'settings',
 ])
 
 export function parseRoute(hash = '') {
@@ -32,6 +33,8 @@ export function parseRoute(hash = '') {
     return { view: 'groups', groupId: Number(m[1]), postId: m[2] ? Number(m[2]) : null }
   }
   if ((m = /^event-(\d+)$/.exec(h))) return { view: 'events', eventId: Number(m[1]) }
+  if ((m = /^mentorship-booking-(\d+)$/.exec(h))) return { view: 'mentorship', bookingId: Number(m[1]) }
+  if ((m = /^mentorship-(sessions|incoming)$/.exec(h))) return { view: 'mentorship', mentorshipTab: m[1] }
   if (PAGES.has(h)) return { view: h }
   return { view: 'home' }
 }

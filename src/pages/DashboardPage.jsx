@@ -484,7 +484,6 @@ export default function DashboardPage({
         <LeftSidebar
           activeView={view}
           onView={openView}
-          onSignOut={onSignOut}
         />
 
         <main className="dash-main">

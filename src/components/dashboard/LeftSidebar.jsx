@@ -1,15 +1,15 @@
-import { LogOut } from 'lucide-react'
-import { MAIN_NAV } from './shared'
+import { SIDEBAR_NAV } from './shared'
 
+// Only the destinations the top bar does not already offer: Home lives on the
+// brand/tab, and Bookmarks, My Profile and Sign out live in the avatar menu.
 export default function LeftSidebar({
   activeView,
   onView,
-  onSignOut,
 }) {
   return (
     <aside className="left-sidebar" aria-label="Main navigation">
       <nav className="sidebar-nav">
-        {MAIN_NAV.map((item) => {
+        {SIDEBAR_NAV.map((item) => {
           const Icon = item.icon
           return (
             <button
@@ -25,13 +25,6 @@ export default function LeftSidebar({
           )
         })}
       </nav>
-
-      <div className="sidebar-foot">
-        <button type="button" onClick={onSignOut}>
-          <LogOut size={15} />
-          <span>Sign out</span>
-        </button>
-      </div>
     </aside>
   )
 }

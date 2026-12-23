@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, ChevronDown, GraduationCap, LogOut, Search, Settings } from 'lucide-react'
+import { Bell, ChevronDown, GraduationCap, LogOut, MessageSquare, Search, Settings } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import NotificationsPanel from '../notifications/NotificationsPanel'
 import { NOTIFICATIONS_CHANGED } from '../groups/events'
-import { CATEGORIES } from './shared'
+import { CATEGORIES, MESSAGES_CHANGED } from './shared'
 
 export default function Header({
   user,
@@ -21,12 +21,15 @@ export default function Header({
   onOpenProfile,
   onOpenSettings,
   onOpenBookmarks,
+  onOpenMessages,
   onSignOut,
+  activeView,
 }) {
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [unreadMessages, setUnreadMessages] = useState(0)
   const [notificationsHasMore, setNotificationsHasMore] = useState(false)
   const olderLoadedRef = useRef(false)
   const actionsRef = useRef(null)
@@ -93,6 +96,32 @@ export default function Header({
     return () => {
       clearInterval(timer)
       window.removeEventListener(NOTIFICATIONS_CHANGED, refreshNotifications)
+    }
+  }, [])
+
+  // Unread direct messages shown on the header message button. The messenger
+  // page fires MESSAGES_CHANGED after reading or sending so the badge is fresh.
+  useEffect(() => {
+    let alive = true
+    function refreshMessages() {
+      api.conversations()
+        .then((res) => {
+          if (!alive) return
+          const total = (res.conversations || []).reduce(
+            (sum, conversation) => sum + (conversation.unreadCount || 0),
+            0,
+          )
+          setUnreadMessages(total)
+        })
+        .catch(() => {})
+    }
+    refreshMessages()
+    const timer = setInterval(refreshMessages, 30000)
+    window.addEventListener(MESSAGES_CHANGED, refreshMessages)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      window.removeEventListener(MESSAGES_CHANGED, refreshMessages)
     }
   }, [])
 
@@ -247,6 +276,28 @@ export default function Header({
         </div>
 
         <div className="header-actions" ref={actionsRef}>
+          <div className="header-action-wrap">
+            <button
+              type="button"
+              className={`header-icon-button${activeView === 'messages' ? ' is-active' : ''}`}
+              aria-label={
+                unreadMessages > 0
+                  ? `Messages, ${unreadMessages} unread`
+                  : 'Messages'
+              }
+              aria-current={activeView === 'messages' ? 'page' : undefined}
+              title="Messages"
+              onClick={onOpenMessages}
+            >
+              <MessageSquare size={18} />
+              {unreadMessages > 0 && (
+                <span className="header-message-badge">
+                  {unreadMessages > 9 ? '9+' : unreadMessages}
+                </span>
+              )}
+            </button>
+          </div>
+
           <div className="header-action-wrap">
             <button
               type="button"

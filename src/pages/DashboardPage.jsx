@@ -471,20 +471,26 @@ export default function DashboardPage({
         onOpenProfile={() => openView('profile')}
         onOpenSettings={() => openView('settings')}
         onOpenBookmarks={() => openView('bookmarks')}
+        onOpenMessages={() => openView('messages')}
         onSignOut={onSignOut}
+        activeView={view}
       />
 
       <div
         className={
-          view === 'mentorship' || view === 'messages'
-            ? 'dash-shell dash-shell--wide'
-            : 'dash-shell'
+          view === 'messages'
+            ? 'dash-shell dash-shell--messenger'
+            : view === 'mentorship'
+              ? 'dash-shell dash-shell--wide'
+              : 'dash-shell'
         }
       >
-        <LeftSidebar
-          activeView={view}
-          onView={openView}
-        />
+        {view !== 'messages' && (
+          <LeftSidebar
+            activeView={view}
+            onView={openView}
+          />
+        )}
 
         <main className="dash-main">
           {error && (
@@ -525,6 +531,7 @@ export default function DashboardPage({
               user={profile}
               term={query}
               initialPerson={messageTarget}
+              onOpenPerson={openPerson}
             />
           ) : loading ? (
             <div className="loading-state">
@@ -641,7 +648,9 @@ export default function DashboardPage({
       </div>
 
       <MobileNav activeView={view} onView={openView} user={profile} />
-      <FloatingDock activeView={view} onView={openView} bookmarkCount={bookmarks.length} />
+      {view !== 'messages' && (
+        <FloatingDock activeView={view} onView={openView} bookmarkCount={bookmarks.length} />
+      )}
 
       {notice && (
         <div className="toast" role="status">

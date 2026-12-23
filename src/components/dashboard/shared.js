@@ -159,11 +159,14 @@ export const MAIN_NAV = [
 ]
 
 // The left sidebar lists only destinations the top bar does not already
-// expose: Home is the brand and the Home tab, while bookmarks, profile and
-// sign out live in the avatar menu.
+// expose: Home is the brand and the Home tab, Messages sits in the header
+// actions, while bookmarks, profile and sign out live in the avatar menu.
 export const SIDEBAR_NAV = MAIN_NAV.filter(
-  (item) => !['home', 'bookmarks', 'profile'].includes(item.id),
+  (item) => !['home', 'messages', 'bookmarks', 'profile'].includes(item.id),
 )
+
+// Fired when unread counts change so the header messages badge refreshes.
+export const MESSAGES_CHANGED = 'uniexpert:messages-changed'
 
 export const MOBILE_NAV = MAIN_NAV.filter((item) =>
   ['home', 'help', 'groups', 'events', 'people', 'mentorship', 'messages', 'profile'].includes(item.id),

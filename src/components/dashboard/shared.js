@@ -6,10 +6,10 @@ import {
   Code2,
   GraduationCap,
   HeartHandshake,
-  HelpCircle,
   Home,
   LayoutGrid,
   MessageSquare,
+  MessagesSquare,
   Newspaper,
   Sparkles,
   UserRound,
@@ -147,7 +147,7 @@ export function formatMentorshipTimeRange(mentorship = {}) {
 
 export const MAIN_NAV = [
   { id: 'home', label: 'Home', icon: Home },
-  { id: 'help', label: 'Help', icon: HelpCircle },
+  { id: 'help', label: 'Q&A', icon: MessagesSquare },
   { id: 'my-feed', label: 'My Feed', icon: LayoutGrid },
   { id: 'groups', label: 'Groups', icon: Users },
   { id: 'events', label: 'Events', icon: CalendarDays },

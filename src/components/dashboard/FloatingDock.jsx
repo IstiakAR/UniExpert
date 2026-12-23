@@ -4,16 +4,16 @@ import {
   CalendarDays,
   Contact,
   GraduationCap,
-  HelpCircle,
   Home,
   MessageSquare,
+  MessagesSquare,
   User,
   Users,
 } from 'lucide-react'
 
 const DOCK_ITEMS = [
   { id: 'home', label: 'Home Feed', icon: Home },
-  { id: 'help', label: 'Ask & Help Inbox', icon: HelpCircle },
+  { id: 'help', label: 'Q&A', icon: MessagesSquare },
   { id: 'people', label: 'People Directory', icon: Contact },
   { id: 'mentorship', label: 'Experts & Mentors', icon: GraduationCap },
   { id: 'groups', label: 'Campus Groups', icon: Users },

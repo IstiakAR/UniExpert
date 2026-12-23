@@ -179,9 +179,9 @@ export default function HelpView({ term = '' }) {
         <div>
           <p className="page-eyebrow">
             <span className="eyebrow-dot" />
-            Help System
+            Campus Q&A
           </p>
-          <h1>Ask &amp; Help Inbox</h1>
+          <h1>Q&amp;A</h1>
           <p className="page-subtitle">
             Ask a question by domain and tags — verified alumni whose expertise matches receive it directly.
           </p>

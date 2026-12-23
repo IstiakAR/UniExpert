@@ -618,13 +618,13 @@ describe('Posts', () => {
     const profilePhoto = 'data:image/png;base64,dGVzdA=='
     await query(
       `UPDATE users
-       SET profile_data = jsonb_build_object('profilePhoto', $1)
+       SET profile_data = jsonb_build_object('profilePhoto', $1::text)
        WHERE id = $2`,
       [profilePhoto, author.id],
     )
     await query(
       `UPDATE users
-       SET profile_data = jsonb_build_object('profilePhoto', $1)
+       SET profile_data = jsonb_build_object('profilePhoto', $1::text)
        WHERE id = $2`,
       [profilePhoto, reader.id],
     )

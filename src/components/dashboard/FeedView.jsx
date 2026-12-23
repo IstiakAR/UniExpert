@@ -75,15 +75,10 @@ export default function FeedView({
     ? visiblePosts.filter((p) => (p.tags || []).includes(selectedTag))
     : visiblePosts
 
-  const title =
-    view === 'my-feed'
-      ? 'My Feed'
-      : activeCategory?.label || 'All Posts'
+  const title = activeCategory?.label || 'All Posts'
 
   const subtitle =
-    view === 'my-feed'
-      ? 'Posts you have shared with the University of Dhaka community.'
-      : interests.length
+    interests.length
         ? 'Posts about your interests appear first, followed by the rest of campus.'
       : category === 'all'
           ? `${greeting()}, ${user.name.split(' ')[0]}. Here is what is happening across campus.`
@@ -186,9 +181,7 @@ export default function FeedView({
               ? `Nothing matches “${term.trim()}”. Try a different search.`
               : interests.length
                 ? 'There are no recent posts for your interests yet. Add another subject in your profile to broaden your feed.'
-              : view === 'my-feed'
-                ? 'Share your first post with the University of Dhaka community.'
-                : `Be the first to post in ${title}.`
+              : `Be the first to post in ${title}.`
           }
         />
       ) : (

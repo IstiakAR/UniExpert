@@ -20,7 +20,6 @@ export default function Header({
   onOpenPerson,
   onOpenProfile,
   onOpenSettings,
-  onOpenBookmarks,
   onOpenMessages,
   onSignOut,
   activeView,
@@ -367,16 +366,6 @@ export default function Header({
                   }}
                 >
                   My Profile
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onOpenBookmarks()
-                    setProfileOpen(false)
-                  }}
-                >
-                  Bookmarks
                 </button>
                 <button
                   type="button"

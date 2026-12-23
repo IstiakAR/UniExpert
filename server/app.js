@@ -1059,6 +1059,44 @@ export function createApp() {
     })
   }))
 
+  // The member's own activity: their campus posts (paginated) plus overall
+  // counts for posts, likes and replies received.
+  app.get('/api/activity', requireAuth, route(async (req, res) => {
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 25))
+    const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0)
+    const rows = await listPosts(req.user.id, {
+      authorId: req.user.id,
+      limit: limit + 1,
+      offset,
+    })
+    const { rows: statsRows } = await query(
+      `SELECT COUNT(*)::int AS posts,
+              COALESCE(SUM(p.like_count), 0)::int AS likes,
+              (SELECT COUNT(*)::int
+                 FROM post_comments c
+                 JOIN posts p2 ON p2.id = c.post_id
+                WHERE p2.author_id = $1
+                  AND p2.deleted_at IS NULL
+                  AND p2.group_id IS NULL
+                  AND c.deleted_at IS NULL) AS replies,
+              COUNT(*) FILTER (
+                WHERE jsonb_array_length(COALESCE(p.media, '[]'::jsonb)) > 0
+              )::int AS media_posts
+         FROM posts p
+        WHERE p.author_id = $1
+          AND p.deleted_at IS NULL
+          AND p.group_id IS NULL`,
+      [req.user.id],
+    )
+    const hasMore = rows.length > limit
+    res.json({
+      posts: hasMore ? rows.slice(0, limit) : rows,
+      hasMore,
+      nextOffset: hasMore ? offset + limit : null,
+      stats: statsRows[0],
+    })
+  }))
+
   app.get('/api/search', route(async (req, res) => {
     const q = asString(req.query.q).trim().toLowerCase()
     if (q.length < 2) {

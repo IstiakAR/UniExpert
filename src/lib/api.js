@@ -91,6 +91,8 @@ export const api = {
   toggleTagFollow: (slug) =>
     request(`/api/tags/${encodeURIComponent(slug)}/follow`, { method: 'POST' }),
   posts: (limit = 25, offset = 0) => request(`/api/posts?limit=${limit}&offset=${offset}`),
+  activity: (limit = 25, offset = 0) =>
+    request(`/api/activity?limit=${limit}&offset=${offset}`),
   post: (id) => request(`/api/posts/${id}`),
   events: ({ scope = 'upcoming', groupId = null, mine = false, offset = 0, limit = 20 } = {}) => {
     const params = new URLSearchParams({ scope, limit: String(limit), offset: String(offset) })

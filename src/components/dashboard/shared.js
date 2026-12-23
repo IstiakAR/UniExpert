@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bookmark,
   BookOpen,
   BriefcaseBusiness,
@@ -7,7 +8,6 @@ import {
   GraduationCap,
   HeartHandshake,
   Home,
-  LayoutGrid,
   MessageSquare,
   MessagesSquare,
   Newspaper,
@@ -147,8 +147,8 @@ export function formatMentorshipTimeRange(mentorship = {}) {
 
 export const MAIN_NAV = [
   { id: 'home', label: 'Home', icon: Home },
+  { id: 'my-feed', label: 'My Activity', icon: Activity },
   { id: 'help', label: 'Q&A', icon: MessagesSquare },
-  { id: 'my-feed', label: 'My Feed', icon: LayoutGrid },
   { id: 'groups', label: 'Groups', icon: Users },
   { id: 'events', label: 'Events', icon: CalendarDays },
   { id: 'people', label: 'People', icon: UserRound },
@@ -160,9 +160,9 @@ export const MAIN_NAV = [
 
 // The left sidebar lists only destinations the top bar does not already
 // expose: Home is the brand and the Home tab, Messages sits in the header
-// actions, while bookmarks, profile and sign out live in the avatar menu.
+// actions, while profile and sign out live in the avatar menu.
 export const SIDEBAR_NAV = MAIN_NAV.filter(
-  (item) => !['home', 'messages', 'bookmarks', 'profile'].includes(item.id),
+  (item) => !['home', 'messages', 'profile'].includes(item.id),
 )
 
 // Fired when unread counts change so the header messages badge refreshes.

@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { promptReport } from '../lib/report'
 import { historyDepth, pageHash, parseRoute } from '../lib/route'
 import AccountSettings from '../components/dashboard/AccountSettings'
+import ActivityView from '../components/dashboard/ActivityView'
 import BookmarksView from '../components/dashboard/BookmarksView'
 import FeedView from '../components/dashboard/FeedView'
 import GroupsPage from '../components/groups/GroupsPage'
@@ -394,10 +395,7 @@ export default function DashboardPage({
   }
 
   const needle = query.trim().toLowerCase()
-  const basePosts =
-    view === 'my-feed'
-      ? posts.filter((post) => post.author?.id === user.id)
-      : posts
+  const basePosts = posts
   const activeCategory = CATEGORIES.find((item) => item.id === category)
   const allowedTags = activeCategory?.tags ?? null
   const allowedHashtags = activeCategory?.hashtags ?? []
@@ -470,7 +468,6 @@ export default function DashboardPage({
         onOpenPerson={openPerson}
         onOpenProfile={() => openView('profile')}
         onOpenSettings={() => openView('settings')}
-        onOpenBookmarks={() => openView('bookmarks')}
         onOpenMessages={() => openView('messages')}
         onSignOut={onSignOut}
         activeView={view}
@@ -583,6 +580,13 @@ export default function DashboardPage({
               user={profile}
               term={query}
               onBack={() => goBack('')}
+            />
+          ) : view === 'my-feed' ? (
+            <ActivityView
+              {...postActions}
+              user={profile}
+              term={query}
+              onCreate={handleCreatePost}
             />
           ) : view === 'bookmarks' ? (
             <BookmarksView

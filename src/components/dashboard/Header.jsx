@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, ChevronDown, GraduationCap, LogOut, MessageSquare, Search, Settings } from 'lucide-react'
+import { Bell, ChevronDown, GraduationCap, LogOut, MessageSquare, Search, Settings, UserRound } from 'lucide-react'
 import { api } from '../../lib/api'
 import Avatar from './Avatar'
 import NotificationsPanel from '../notifications/NotificationsPanel'
@@ -365,7 +365,7 @@ export default function Header({
                     setProfileOpen(false)
                   }}
                 >
-                  My Profile
+                  <UserRound size={15} /> My Profile
                 </button>
                 <button
                   type="button"

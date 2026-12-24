@@ -16,7 +16,7 @@ import {
 import { audit, logAdmin } from './audit.js'
 import { parseCookies, verifyPassword } from './auth.js'
 import { config } from './config.js'
-import { pool, query, transaction } from './db.js'
+import { query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, parseId } from './validation.js'
 import { createNotification } from './notifications.js'
@@ -27,46 +27,7 @@ const adminLoginLimiter = createRateLimiter({
   max: config.rateLimit.adminLogin.max,
 })
 
-// Tables whose contents are safe to browse in the console. Anything holding
-// secrets or heavy binary payloads is deliberately excluded even though the
-// connection itself is read-only.
-const BROWSABLE_TABLES = new Set([
-  'users',
-  'sessions',
-  'admin_sessions',
-  'posts',
-  'post_reactions',
-  'post_comments',
-  'requests',
-  'follows',
-  'groups',
-  'group_members',
-  'events',
-  'event_attendees',
-  'job_listings',
-  'lost_found_items',
-  'conversations',
-  'conversation_members',
-  'messages',
-  'notifications',
-  'verification_requests',
-  'role_change_requests',
-  'media',
-  'post_media',
-  'audit_logs',
-  'schema_migrations',
-])
-
-// Columns hidden from the console even in browsable tables.
-const HIDDEN_COLUMNS = new Set([
-  'password_hash',
-  'token_hash',
-  'evidence_data',
-  'evidence_mime',
-])
-
 const MAX_PAGE_SIZE = 100
-const IDENTIFIER_RE = /^[a-z_][a-z0-9_]{0,62}$/
 
 const shapeAdminUser = (row) => ({
   id: row.id,
@@ -419,12 +380,17 @@ export function createAdminRouter() {
       return fail(res, 400, 'Pick a valid user status.')
     }
 
+    const target = await query('SELECT role FROM users WHERE id = $1', [id])
+    if (!target.rows[0]) return fail(res, 404, 'No such user.')
+    if (target.rows[0].role === 'admin') {
+      return fail(res, 403, 'Admin accounts cannot be modified from the console.')
+    }
+
     const { rows } = await query(
       `UPDATE users SET status = $1, updated_at = now() WHERE id = $2
        RETURNING id, name, email, role, campus, department, status, created_at`,
       [status, id],
     )
-    if (!rows[0]) return fail(res, 404, 'No such user.')
     await createNotification({
       userId: id,
       kind: 'verification_update',
@@ -442,19 +408,17 @@ export function createAdminRouter() {
       return fail(res, 400, 'Pick a valid role.')
     }
 
+    // Admin accounts are provisioned only from the server (`npm run admin:create`)
+    // and are never edited from the console: an admin cannot promote anyone to
+    // admin, demote another admin, or change an admin's status.
+    if (role === 'admin') {
+      return fail(res, 403, 'Admin accounts cannot be created from the console.')
+    }
+
     const result = await transaction(async (client) => {
-      if (role !== 'admin') {
-        // Never remove the final admin account. Locking the rows (not the
-        // aggregate) keeps this consistent under concurrent changes.
-        const admins = await client.query(
-          `SELECT id FROM users WHERE role = 'admin' FOR UPDATE`,
-        )
-        const target = await client.query('SELECT role FROM users WHERE id = $1', [id])
-        if (!target.rows[0]) return { error: 404 }
-        if (target.rows[0].role === 'admin' && admins.rowCount <= 1) {
-          return { error: 'last-admin' }
-        }
-      }
+      const target = await client.query('SELECT role FROM users WHERE id = $1 FOR UPDATE', [id])
+      if (!target.rows[0]) return { error: 404 }
+      if (target.rows[0].role === 'admin') return { error: 'target-admin' }
       const updated = await client.query(
         `UPDATE users SET role = $1, updated_at = now() WHERE id = $2
          RETURNING id, name, email, role, campus, department, status, created_at`,
@@ -464,8 +428,8 @@ export function createAdminRouter() {
     })
 
     if (result.error === 404) return fail(res, 404, 'No such user.')
-    if (result.error === 'last-admin') {
-      return fail(res, 409, 'You cannot remove the last admin account.')
+    if (result.error === 'target-admin') {
+      return fail(res, 403, 'Admin accounts cannot be modified from the console.')
     }
     audit(req, 'admin.user.role', { target: `user:${id}`, detail: { role } })
     res.json({ user: shapeAdminUser(result.user) })
@@ -504,132 +468,6 @@ export function createAdminRouter() {
 
     res.json({ logs: rows, total: total.rows[0].count, page, perPage })
   }))
-
-  // ---------- Database browser (read-only) ----------
-
-  router.get('/db/tables', requireAdmin, route(async (_req, res) => {
-    const { rows } = await query(`
-      SELECT t.table_name,
-             (SELECT COUNT(*)::int
-              FROM pg_attribute a
-              WHERE a.attrelid = format('%I', t.table_name)::regclass
-                AND a.attnum > 0 AND NOT a.attisdropped) AS column_count
-      FROM information_schema.tables t
-      WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
-      ORDER BY t.table_name
-    `)
-    res.json({
-      tables: rows.map((row) => ({
-        ...row,
-        browsable: BROWSABLE_TABLES.has(row.table_name),
-      })),
-    })
-  }))
-
-  router.get('/db/tables/:name', requireAdmin, route(async (req, res) => {
-    const name = String(req.params.name)
-    if (!IDENTIFIER_RE.test(name) || !BROWSABLE_TABLES.has(name)) {
-      return fail(res, 404, 'That table is not available in the console.')
-    }
-
-    const columns = await query(
-      `SELECT column_name, data_type, is_nullable
-       FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = $1
-       ORDER BY ordinal_position`,
-      [name],
-    )
-
-    const visible = columns.rows.filter(
-      (column) => !HIDDEN_COLUMNS.has(column.column_name),
-    )
-    const page = Math.max(1, Number(req.query.page) || 1)
-    const perPage = Math.min(50, Math.max(1, Number(req.query.perPage) || 25))
-
-    // Identifiers are whitelisted above and quoted; LIMIT/OFFSET are numbers.
-    const { rows } = await query(
-      `SELECT ${visible.map((c) => `"${c.column_name}"`).join(', ')}
-       FROM "${name}"
-       ORDER BY 1 DESC
-       LIMIT ${perPage} OFFSET ${(page - 1) * perPage}`,
-    )
-    const total = await query(`SELECT COUNT(*)::int AS count FROM "${name}"`)
-
-    audit(req, 'admin.db.browse', {
-      target: `table:${name}`,
-      detail: { page, perPage },
-    })
-
-    res.json({
-      name,
-      columns: visible,
-      rows,
-      total: total.rows[0].count,
-      page,
-      perPage,
-    })
-  }))
-
-  // Read-only query runner. The database role may be able to write, so this
-  // checks the statement itself, runs it inside a read-only transaction, and
-  // caps both time and rows.
-  router.post('/db/query', requireAdmin, route(async (req, res) => {
-    if (requireAdminCsrf(req, res)) return
-
-    const sql = asString(req.body?.sql).trim()
-    if (!sql) return fail(res, 400, 'Write a query first.')
-    if (sql.length > 4000) return fail(res, 400, 'Keep queries under 4000 characters.')
-
-    const withoutTrailing = sql.replace(/;\s*$/, '')
-    if (withoutTrailing.includes(';')) {
-      return fail(res, 400, 'Run one statement at a time.')
-    }
-    if (!/^(select|with)\b/i.test(withoutTrailing)) {
-      return fail(res, 400, 'Only SELECT and WITH queries are allowed.')
-    }
-    if (/\$\$|\b(pg_sleep|pg_read_file|pg_ls_dir|lo_import|lo_export|dblink)\b|information_schema\.role_|pg_authid|pg_shadow/i.test(withoutTrailing)) {
-      return fail(res, 400, 'That query is not allowed.')
-    }
-
-    const started = Date.now()
-    const client = await pool.connect()
-    try {
-      // READ ONLY is enforced by Postgres, not just by the regex above: any
-      // write attempted through a CTE or a volatile function fails here.
-      await client.query('BEGIN TRANSACTION READ ONLY')
-      await client.query("SET LOCAL statement_timeout = '5s'")
-      const result = await client.query(withoutTrailing)
-      await client.query('ROLLBACK')
-
-      const rows = (result.rows ?? []).slice(0, 200)
-      audit(req, 'admin.db.query', {
-        detail: {
-          sql: withoutTrailing.slice(0, 2000),
-          rowCount: result.rowCount ?? rows.length,
-          ms: Date.now() - started,
-        },
-      })
-
-      res.json({
-        columns: (result.fields ?? []).map((field) => field.name),
-        rows,
-        rowCount: result.rowCount ?? rows.length,
-        truncated: (result.rows ?? []).length > rows.length,
-        ms: Date.now() - started,
-      })
-    } catch (error) {
-      try {
-        await client.query('ROLLBACK')
-      } catch {
-        // Already rolled back by the error.
-      }
-      // Query errors are useful to an admin and never contain credentials.
-      return fail(res, 400, error.message)
-    } finally {
-      client.release()
-    }
-  }))
-
 
   // ---------- Tag Management (Approve / Merge / Delete) ----------
 

@@ -989,77 +989,69 @@ describe('Admin console', () => {
     assert.equal(rows[0].count, 1)
   })
 
-  test('the last admin cannot be demoted', async () => {
+  test('admin accounts cannot be created or modified from the console', async () => {
     const admin = await createUser({ email: 'solo-admin@du.ac.bd', role: 'admin' })
+    const otherAdmin = await createUser({ email: 'other-admin@du.ac.bd', role: 'admin' })
+    const member = await createUser({ email: 'member-target@du.ac.bd' })
     const { cookieHeader, csrf } = await adminLogin(admin)
 
-    const res = await adminHttp('PATCH', `/admin/api/users/${admin.id}/role`, {
+    // An admin cannot promote anyone to admin from the console.
+    const promote = await adminHttp('PATCH', `/admin/api/users/${member.id}/role`, {
       cookie: cookieHeader,
       csrf,
-      body: { role: 'student' },
+      body: { role: 'admin' },
     })
-    assert.equal(res.status, 409)
-    assert.equal(await count('users', "WHERE role = 'admin'"), 1)
-  })
+    assert.equal(promote.status, 403)
+    assert.equal(await count('users', `WHERE id = ${member.id} AND role = 'admin'`), 0)
 
-  test('database browser hides sensitive columns and unused tables', async () => {
-    const admin = await createUser({ email: 'db-admin@du.ac.bd', role: 'admin' })
-    const { cookieHeader } = await adminLogin(admin)
-
-    const tables = await adminHttp('GET', '/admin/api/db/tables', { cookie: cookieHeader })
-    assert.equal(tables.status, 200)
-
-    const users = await adminHttp('GET', '/admin/api/db/tables/users', { cookie: cookieHeader })
-    assert.equal(users.status, 200)
-    const columns = users.data.columns.map((column) => column.column_name)
-    assert.ok(columns.includes('email'))
-    assert.equal(columns.includes('password_hash'), false)
-
-    const sessions = await adminHttp('GET', '/admin/api/db/tables/sessions', { cookie: cookieHeader })
-    assert.equal(
-      sessions.data.columns.map((column) => column.column_name).includes('token_hash'),
-      false,
-    )
-
-    const unknown = await adminHttp('GET', '/admin/api/db/tables/pg_shadow', { cookie: cookieHeader })
-    assert.equal(unknown.status, 404)
-  })
-
-  test('the query runner only executes read-only single statements', async () => {
-    const admin = await createUser({ email: 'query-admin@du.ac.bd', role: 'admin' })
-    const { cookieHeader, csrf } = await adminLogin(admin)
-
-    const run = (sql) =>
-      adminHttp('POST', '/admin/api/db/query', {
+    // Nor demote an existing admin (including themselves or another admin).
+    for (const target of [admin, otherAdmin]) {
+      const demote = await adminHttp('PATCH', `/admin/api/users/${target.id}/role`, {
         cookie: cookieHeader,
         csrf,
-        body: { sql },
+        body: { role: 'student' },
       })
+      assert.equal(demote.status, 403)
+    }
+    assert.equal(await count('users', "WHERE role = 'admin'"), 2)
 
-    const select = await run('SELECT 1 AS one')
-    assert.equal(select.status, 200)
-    assert.equal(select.data.rows[0].one, 1)
+    // Nor change another admin's status.
+    const { rows: [before] } = await query('SELECT status FROM users WHERE id = $1', [otherAdmin.id])
+    const status = await adminHttp('PATCH', `/admin/api/users/${otherAdmin.id}/status`, {
+      cookie: cookieHeader,
+      csrf,
+      body: { status: 'rejected' },
+    })
+    assert.equal(status.status, 403)
+    const { rows: [after] } = await query('SELECT status FROM users WHERE id = $1', [otherAdmin.id])
+    assert.equal(after.status, before.status)
 
-    const write = await run("UPDATE users SET name = 'hacked'")
-    assert.equal(write.status, 400)
-    assert.match(write.data.error, /SELECT|WITH/i)
+    // Regular member role changes still work.
+    const change = await adminHttp('PATCH', `/admin/api/users/${member.id}/role`, {
+      cookie: cookieHeader,
+      csrf,
+      body: { role: 'alumni' },
+    })
+    assert.equal(change.status, 200)
+    assert.equal(change.data.user.role, 'alumni')
+  })
 
-    // A data-modifying CTE is syntactically a WITH, but Postgres rejects it
-    // inside the read-only transaction.
-    const sneaky = await run("WITH x AS (DELETE FROM posts RETURNING id) SELECT * FROM x")
-    assert.equal(sneaky.status, 400)
+  test('database browser and query routes are not exposed', async () => {
+    const admin = await createUser({ email: 'db-admin@du.ac.bd', role: 'admin' })
+    const { cookieHeader, csrf } = await adminLogin(admin)
 
-    const multi = await run('SELECT 1; SELECT 2')
-    assert.equal(multi.status, 400)
-    assert.match(multi.data.error, /one statement/i)
+    const tables = await adminHttp('GET', '/admin/api/db/tables', { cookie: cookieHeader })
+    assert.equal(tables.status, 404)
 
-    const stillThere = await query('SELECT COUNT(*)::int AS count FROM users')
-    assert.equal(stillThere.rows[0].count, 1)
+    const rows = await adminHttp('GET', '/admin/api/db/tables/users', { cookie: cookieHeader })
+    assert.equal(rows.status, 404)
 
-    const logged = await query(
-      "SELECT COUNT(*)::int AS count FROM audit_logs WHERE action = 'admin.db.query'",
-    )
-    assert.equal(logged.rows[0].count, 1)
+    const run = await adminHttp('POST', '/admin/api/db/query', {
+      cookie: cookieHeader,
+      csrf,
+      body: { sql: 'SELECT 1 AS one' },
+    })
+    assert.equal(run.status, 404)
   })
 
   test('logging out revokes the console session', async () => {

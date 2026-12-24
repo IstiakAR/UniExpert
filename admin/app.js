@@ -208,7 +208,6 @@ const NAV = [
   { id: 'tags', label: 'Tags' },
   { id: 'reports', label: 'Reports' },
   { id: 'logs', label: 'Audit log' },
-  { id: 'database', label: 'Database' },
 ]
 
 function renderShell() {
@@ -318,7 +317,7 @@ async function renderOverview() {
     </div>
 
     <p class="small faint" style="margin-top:18px">
-      Database: PostgreSQL · Server uptime since last restart · Times shown in your local timezone.
+      Server uptime since last restart · Times shown in your local timezone.
     </p>`
 
   view.querySelector('[data-goto]')?.addEventListener('click', () => {
@@ -334,7 +333,7 @@ const userState = { q: '', role: '', status: '', page: 1 }
 async function renderUsers() {
   const view = $('#view')
   view.innerHTML = `
-    <div class="page-head"><div><h1>Users</h1><p>Search accounts, change roles, verify or reject.</p></div></div>
+    <div class="page-head"><div><h1>Users</h1><p>Search accounts, change roles, verify or reject. Admin accounts are managed on the server.</p></div></div>
     <section class="card">
       <div class="card-body">
         <form class="toolbar" id="user-filters">
@@ -401,7 +400,9 @@ async function loadUsers() {
                 <td class="small muted">${esc(user.department || '—')}</td>
                 <td class="small muted nowrap">${esc(fmtDate(user.joinedAt))}</td>
                 <td class="small muted nowrap">${esc(fmtDate(user.lastLoginAt))}</td>
-                <td class="num"><button class="btn small" data-user="${user.id}">Manage</button></td>
+                <td class="num">${user.role === 'admin'
+                  ? '<span class="small faint">Protected</span>'
+                  : `<button class="btn small" data-user="${user.id}">Manage</button>`}</td>
               </tr>`).join('')}
         </tbody>
       </table>
@@ -427,7 +428,7 @@ async function loadUsers() {
 
 function openUser(id, users) {
   const user = users.find((item) => item.id === id)
-  if (!user) return
+  if (!user || user.role === 'admin') return
 
   const dialog = document.createElement('dialog')
   dialog.style.cssText = 'border:1px solid var(--line);border-radius:12px;padding:0;background:var(--panel);color:var(--ink);max-width:440px;width:calc(100% - 32px)'
@@ -446,7 +447,7 @@ function openUser(id, users) {
       <div class="grid cols-2">
         <div class="field"><label for="dialog-role">Role</label>
           <select class="select" id="dialog-role">
-            ${['student', 'alumni', 'faculty', 'expert', 'admin'].map((role) =>
+            ${['student', 'alumni', 'faculty', 'expert'].map((role) =>
               `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role}</option>`).join('')}
           </select></div>
         <div class="field"><label for="dialog-status">Status</label>
@@ -570,12 +571,12 @@ const logState = { action: '', page: 1 }
 async function renderLogs() {
   const view = $('#view')
   view.innerHTML = `
-    <div class="page-head"><div><h1>Audit log</h1><p>Every console sign-in, privileged action and database read, newest first.</p></div></div>
+    <div class="page-head"><div><h1>Audit log</h1><p>Every console sign-in and privileged action, newest first.</p></div></div>
     <section class="card">
       <div class="card-body">
         <form class="toolbar" id="log-filters">
           <div class="field" style="flex:1"><label for="log-action">Filter by action prefix</label>
-            <input class="input" id="log-action" placeholder="admin. or admin.db" value="${esc(logState.action)}" /></div>
+            <input class="input" id="log-action" placeholder="admin.user" value="${esc(logState.action)}" /></div>
           <button class="btn" type="submit">Filter</button>
         </form>
       </div>
@@ -631,159 +632,6 @@ async function loadLogs() {
     })
   })
 }
-
-/* ---------- Database ---------- */
-
-const dbState = { table: 'users', page: 1, query: 'SELECT id, name, email, role, status\nFROM users\nORDER BY id DESC\nLIMIT 20;', result: null, error: '' }
-
-async function renderDatabase() {
-  const view = $('#view')
-  view.innerHTML = `
-    <div class="page-head"><div><h1>Database</h1><p>Read-only access. Writes are rejected by the server and by PostgreSQL itself.</p></div></div>
-    <div class="banner">Sensitive columns (passwords, token hashes, uploaded documents) are hidden. Every table view and query is logged.</div>
-    <div class="grid cols-2">
-      <section class="card">
-        <div class="card-head"><h2>Tables</h2></div>
-        <div class="card-body" id="table-list"><div class="rows-loading"><span class="spinner"></span></div></div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>Run a query</h2><span class="small faint">SELECT / WITH only · 5s limit</span></div>
-        <div class="card-body" style="display:grid;gap:10px">
-          <textarea class="input" id="sql" rows="7" spellcheck="false">${esc(dbState.query)}</textarea>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn primary" type="button" id="run-sql">Run query</button>
-            <span class="small faint" id="query-note"></span>
-          </div>
-          <div id="query-out"></div>
-        </div>
-      </section>
-    </div>
-    <section class="card" id="table-card" hidden>
-      <div class="card-head"><h2 id="table-title">Table</h2><span class="small faint" id="table-meta"></span></div>
-      <div id="table-rows"></div>
-    </section>`
-
-  const tables = await api('/db/tables')
-  const list = $('#table-list')
-  list.innerHTML = tables.tables.map((table) => `
-    <button class="btn ghost small" type="button" data-table="${esc(table.table_name)}"
-      style="justify-content:space-between;width:100%;${table.browsable ? '' : 'opacity:.45'}"
-      ${table.browsable ? '' : 'disabled title="Hidden: contains binary or sensitive payloads"'}>
-      <span class="mono">${esc(table.table_name)}</span>
-      <span class="faint">${table.browsable ? table.column_count : 'hidden'}</span>
-    </button>`).join('')
-
-  list.querySelectorAll('[data-table]').forEach((button) => {
-    button.addEventListener('click', () => {
-      dbState.table = button.dataset.table
-      dbState.page = 1
-      loadTable()
-    })
-  })
-
-  $('#run-sql').addEventListener('click', runQuery)
-  $('#sql').addEventListener('keydown', (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') runQuery()
-  })
-
-  if (dbState.result || dbState.error) renderQueryResult()
-  await loadTable()
-}
-
-function renderQueryResult() {
-  const out = $('#query-out')
-  if (!out) return
-  if (dbState.error) {
-    out.innerHTML = `<div class="query-error">${esc(dbState.error)}</div>`
-    return
-  }
-  const result = dbState.result
-  if (!result) return
-
-  const columns = result.columns.map(esc)
-  out.innerHTML = `
-    <div class="small muted" style="margin:2px 0 6px">${num(result.rowCount)} row(s) in ${num(result.ms)} ms${result.truncated ? ' · showing first 200' : ''}</div>
-    <div class="table-wrap" style="border:1px solid var(--line);border-radius:8px;max-height:360px;overflow:auto">
-      <table>
-        <thead><tr>${columns.map((column) => `<th>${column}</th>`).join('')}</tr></thead>
-        <tbody>
-          ${result.rows.length === 0
-            ? `<tr><td colspan="${columns.length || 1}"><div class="empty">No rows.</div></td></tr>`
-            : result.rows.map((row) => `<tr>${columns.map((column, index) => {
-                const value = row[result.columns[index]]
-                return `<td class="mono">${esc(value === null ? 'NULL' : typeof value === 'object' ? JSON.stringify(value) : value)}</td>`
-              }).join('')}</tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`
-}
-
-async function runQuery() {
-  const button = $('#run-sql')
-  const note = $('#query-note')
-  button.disabled = true
-  note.innerHTML = '<span class="spinner"></span>'
-  dbState.query = $('#sql').value
-  dbState.error = ''
-  try {
-    dbState.result = await api('/db/query', { method: 'POST', body: { sql: dbState.query } })
-  } catch (error) {
-    dbState.result = null
-    dbState.error = error.message
-  } finally {
-    button.disabled = false
-    note.textContent = ''
-    renderQueryResult()
-  }
-}
-
-async function loadTable() {
-  const card = $('#table-card')
-  const rows = $('#table-rows')
-  if (!card || !rows) return
-  card.hidden = false
-  $('#table-title').textContent = dbState.table
-  rows.innerHTML = `<div class="rows-loading"><span class="spinner"></span> Loading…</div>`
-  try {
-    const data = await api(`/db/tables/${encodeURIComponent(dbState.table)}?page=${dbState.page}&perPage=25`)
-    const columns = data.columns.map((column) => column.column_name)
-    const pages = Math.max(1, Math.ceil(data.total / data.perPage))
-    $('#table-meta').textContent = `${num(data.total)} row(s)`
-    rows.innerHTML = `
-      <div class="table-wrap"><table>
-        <thead><tr>${columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead>
-        <tbody>
-          ${data.rows.length === 0
-            ? `<tr><td colspan="${columns.length}"><div class="empty">No rows.</div></td></tr>`
-            : data.rows.map((row) => `<tr>${columns.map((column) => {
-                const value = row[column]
-                const text = value === null ? 'NULL' : typeof value === 'object' ? JSON.stringify(value) : value
-                const shown = String(text).length > 80 ? `${String(text).slice(0, 80)}…` : text
-                return `<td class="mono" title="${esc(String(text).slice(0, 300))}">${esc(shown)}</td>`
-              }).join('')}</tr>`).join('')}
-        </tbody>
-      </table></div>
-      <div class="pager">
-        <span>Page ${data.page} of ${pages}</span>
-        <span class="btns">
-          <button class="btn small" data-tpage="${data.page - 1}" ${data.page <= 1 ? 'disabled' : ''}>Previous</button>
-          <button class="btn small" data-tpage="${data.page + 1}" ${data.page >= pages ? 'disabled' : ''}>Next</button>
-        </span>
-      </div>`
-
-    rows.querySelectorAll('[data-tpage]').forEach((button) => {
-      button.addEventListener('click', () => {
-        dbState.page = Number(button.dataset.tpage)
-        loadTable()
-      })
-    })
-  } catch (error) {
-    rows.innerHTML = `<div class="empty"><strong>Could not load table</strong>${esc(error.message)}</div>`
-  }
-}
-
-/* ---------- Render ---------- */
-
 
 /* ---------- Tags Management ---------- */
 
@@ -978,7 +826,6 @@ const VIEWS = {
   tags: renderTags,
   reports: renderReports,
   logs: renderLogs,
-  database: renderDatabase,
 }
 
 function render() {

@@ -134,15 +134,14 @@ the member bundle.
   neither surface can use the other's session.
 - **Overview** — user/post/session counts, a 14-day activity spark, role
   breakdown, and the verification queue that needs attention.
-- **Users** — search and filter, change role or status. The last admin cannot
-  be demoted, and changes are audited.
+- **Users** — search and filter, change role or status, and audit every change.
+  Admin accounts are protected: the console cannot promote anyone to admin or
+  modify an existing admin's role or status. Create admins on the server with
+  `npm run admin:create`.
 - **Role requests** — review student/alumni/faculty change requests, open the
   uploaded evidence, approve or reject.
-- **Audit log** — every sign-in, privileged action, database read and query,
-  with actor, target, IP and timestamp.
-- **Database** — table browser and a read-only SQL runner. Sensitive columns
-  are hidden, non-whitelisted tables are blocked, only one `SELECT`/`WITH` runs
-  at a time, and Postgres enforces `READ ONLY` plus a 5s timeout.
+- **Audit log** — every sign-in and privileged action, with actor, target, IP
+  and timestamp.
 
 ### Security measures
 
@@ -457,15 +456,12 @@ header. Responses are `no-store`.
 | POST   | `/logout`                 | Revoke the console session           |
 | GET    | `/overview`               | Counts, roles, 14-day activity       |
 | GET    | `/users`                  | Search/filter, paginated             |
-| PATCH  | `/users/:id/role`         | Change role (last-admin guard)       |
-| PATCH  | `/users/:id/status`       | Verify / reject / reset              |
+| PATCH  | `/users/:id/role`         | Change a member's role (admin accounts protected) |
+| PATCH  | `/users/:id/status`       | Verify / reject / reset (admin accounts protected) |
 | GET    | `/role-requests`          | Pending role changes                 |
 | GET    | `/role-requests/:id/evidence` | Download the uploaded document    |
 | PATCH  | `/role-requests/:id`      | Approve or reject                    |
 | GET    | `/logs`                   | Audit trail, filterable              |
-| GET    | `/db/tables`              | Table list with browsable flags      |
-| GET    | `/db/tables/:name`        | Paginated rows, sensitive columns hidden |
-| POST   | `/db/query`               | Read-only `SELECT`/`WITH` runner     |
 
 Errors are always `{ "error": "message" }`. Malformed JSON returns 400,
 invalid ids 400, missing resources 404, permission failures 403, conflicts 409,

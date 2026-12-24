@@ -44,6 +44,18 @@ export const api = {
   // Upload ceiling and storage mode, so the composer can explain the real
   // limit instead of hardcoding one that the server will reject.
   config: () => request('/api/config'),
+  // Direct upload lifecycle: authorize -> Uppy signs each S3 request -> verify.
+  authorizeUploads: (category, files) =>
+    request('/api/uploads', {
+      method: 'POST',
+      body: { category, files },
+    }),
+  signUpload: (payload) =>
+    request('/api/uploads/sign', { method: 'POST', body: payload }),
+  completeUpload: (id) =>
+    request(`/api/uploads/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
+  abortUpload: (id) =>
+    request(`/api/uploads/${encodeURIComponent(id)}/abort`, { method: 'POST' }),
   updateProfile: (profile) =>
     request('/api/profile', { method: 'PUT', body: profile }),
   login: (email, password, remember = true) =>

@@ -733,6 +733,29 @@
   background: var(--purple-soft);
 }
 
+.composer-uploading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.68rem;
+  background: var(--purple-soft);
+}
+
+.composer-uploading .composer-cancel {
+  border: 0;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  color: var(--danger);
+  background: transparent;
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
 .composer-attachments {
   display: flex;
   flex-wrap: wrap;

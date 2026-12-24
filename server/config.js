@@ -128,15 +128,40 @@ function resolveGoogleRedirectUri(origin) {
 }
 
 
-// Serverless hosts cap request bodies (Vercel rejects anything over ~4.5 MB).
-// Media is stored in Postgres, which needs the decoded size to stay inside the
-// JSON limit after base64 inflation, so the default is deliberately modest and
-// overridable for a self-hosted deployment.
+// Uploads go straight from the browser to Neon Object Storage now, so request
+// bodies no longer carry base64 media. MAX_UPLOAD_BYTES is the per-file ceiling
+// (and the total budget for one post's attachments) enforced at authorization
+// and completion time. Anything above the multipart threshold is uploaded with
+// S3 multipart upload in fixed-size parts.
 const isServerless = Boolean(env.VERCEL)
-const maxUploadBytes = readInt(
-  'MAX_UPLOAD_BYTES',
-  isServerless ? 2_800_000 : 9_000_000,
+const maxUploadBytes = readInt('MAX_UPLOAD_BYTES', 50_000_000, { min: 100_000 })
+const maxProfileBytes = readInt('MAX_PROFILE_BYTES', 2_000_000, { min: 10_000 })
+const MI_B = 1024 * 1024
+const minPartBytes = 5 * MI_B // S3 multipart minimum part size (last part excepted)
+const multipartThresholdBytes = readInt(
+  'MEDIA_MULTIPART_THRESHOLD_BYTES',
+  10 * MI_B,
   { min: 100_000 },
+)
+// Uppy/S3 require every part except the last to be at least 5 MiB, and never
+// needs a part larger than the file ceiling itself.
+const multipartChunkBytes = Math.min(
+  Math.max(minPartBytes, readInt('MEDIA_MULTIPART_CHUNK_BYTES', 10 * MI_B, { min: 1 })),
+  Math.max(minPartBytes, maxUploadBytes),
+)
+const mediaUploadConcurrency = Math.min(
+  10,
+  readInt('MEDIA_UPLOAD_CONCURRENCY', 3, { min: 1 }),
+)
+const mediaBucket = (env.MEDIA_BUCKET || env.S3_BUCKET || '').trim()
+const mediaEndpoint = (env.AWS_ENDPOINT_URL_S3 || env.S3_ENDPOINT || '').trim()
+const mediaRegion = (env.AWS_REGION || env.S3_REGION || 'us-east-1').trim()
+const mediaAccessKeyId = (env.AWS_ACCESS_KEY_ID || '').trim()
+const mediaSecretAccessKey = (env.AWS_SECRET_ACCESS_KEY || '').trim()
+const mediaBucketAccess =
+  env.MEDIA_BUCKET_ACCESS === 'public_read' ? 'public_read' : 'private'
+const mediaConfigured = Boolean(
+  mediaBucket && mediaEndpoint && mediaAccessKeyId && mediaSecretAccessKey,
 )
 
 export const config = Object.freeze({
@@ -150,8 +175,33 @@ export const config = Object.freeze({
   // request, and no boot-time side effects.
   isServerless,
   maxUploadBytes,
-  // Media bytes live in Postgres; exposed so the client can explain limits.
-  mediaStorage: 'database',
+  maxProfileBytes,
+  // Media metadata lives in Postgres; bytes live in Neon Object Storage.
+  // Exposed so the client can explain limits and pick single vs multipart.
+  mediaStorage: mediaConfigured ? 'object' : 'unconfigured',
+  media: Object.freeze({
+    configured: mediaConfigured,
+    endpoint: mediaEndpoint,
+    bucket: mediaBucket,
+    region: mediaRegion,
+    accessKeyId: mediaAccessKeyId,
+    secretAccessKey: mediaSecretAccessKey,
+    bucketAccess: mediaBucketAccess,
+    multipartThresholdBytes,
+    multipartChunkBytes,
+    uploadConcurrency: mediaUploadConcurrency,
+    maxAttachments: 4,
+    maxPendingUploads: readInt('MEDIA_MAX_PENDING_UPLOADS', 20, { min: 1 }),
+    userQuotaBytes: readInt('MEDIA_USER_QUOTA_BYTES', 250 * MI_B, {
+      min: 1_000_000,
+    }),
+    uploadUrlTtlSeconds: readInt('MEDIA_UPLOAD_URL_TTL_SECONDS', 300, {
+      min: 30,
+    }),
+    downloadUrlTtlSeconds: readInt('MEDIA_DOWNLOAD_URL_TTL_SECONDS', 300, {
+      min: 30,
+    }),
+  }),
   // Demo rows use published passwords, so production only seeds when it is
   // explicitly asked for. A normal deployment starts empty and uses
   // `npm run admin:create` for the first account.
@@ -214,6 +264,13 @@ export const config = Object.freeze({
         min: 1000,
       }),
       max: readInt('WRITE_RATE_LIMIT_MAX', 60, { min: 1 }),
+    }),
+    // Upload authorization and Uppy's per-part signing calls share this window.
+    upload: Object.freeze({
+      windowMs: readInt('UPLOAD_RATE_LIMIT_WINDOW_MS', 60 * 1000, {
+        min: 1000,
+      }),
+      max: readInt('UPLOAD_RATE_LIMIT_MAX', 120, { min: 1 }),
     }),
   }),
 })

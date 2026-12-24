@@ -1,94 +1,117 @@
-// Post attachments: validate the base64 data URLs a client sends, then store
-// the bytes in Postgres and keep only a small public URL on the post row.
-//
-// Postgres is the object store on purpose. A serverless host (Vercel) has an
-// ephemeral, read-only filesystem, so writing to server/uploads worked locally
-// and silently lost every file in production. Bytes in `media_objects` survive
-// both, and `/media/<uuid>` serves them with an immutable cache header.
-import { randomUUID } from 'node:crypto'
+// Post attachments: posts reference uploaded media by UUID. The bytes live in
+// Neon Object Storage (or, for old rows, in `media_objects.data`); the post
+// JSON keeps the same small shape it always had:
+//   [{ type, mimeType, name, url: '/api/media/<uuid>' }]
 import { fileURLToPath } from 'node:url'
 import { config } from '../config.js'
 import { query } from '../db.js'
-import { asString, cleanDataUrl } from '../validation.js'
+import {
+  POST_MEDIA_MIMES,
+  mediaIdFromReference,
+  parseMediaId,
+} from '../media/service.js'
 
-const POST_MEDIA_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'])
-const POST_MEDIA_EXTENSIONS = new Map([
-  ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'], ['image/gif', 'gif'],
-  ['video/mp4', 'mp4'], ['video/webm', 'webm'], ['video/quicktime', 'mov'],
+export { POST_MEDIA_MIMES }
+
+export const POST_MEDIA_EXTENSIONS = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+  ['image/gif', 'gif'],
+  ['video/mp4', 'mp4'],
+  ['video/webm', 'webm'],
+  ['video/quicktime', 'mov'],
 ])
-
-export { POST_MEDIA_EXTENSIONS }
 
 // Only legacy attachments live here. A serverless host has no writable disk,
 // so nothing new is ever written to it.
 export const uploadDir = fileURLToPath(new URL('../uploads/', import.meta.url))
 
-// Base64 inflates by 4/3, so express.json's byte limit is the real ceiling on
-// what a host will accept. Keep the decoded total comfortably inside it.
 export const maxUploadBytes = config.maxUploadBytes
+const MAX_ATTACHMENTS = 4
 
-const base64Length = (bytes) => Math.ceil((bytes * 4) / 3) + 64
-
-// Returns the cleaned list, or null when the input is not acceptable.
+// Accepts uploaded media references (id or /api/media/<uuid> URL). Base64
+// payloads are rejected: the browser uploads directly to object storage now.
+// Returns the deduplicated list of media ids, or null when input is invalid.
 export function cleanPostMedia(value) {
-  if (!Array.isArray(value)) return value == null ? [] : null
-  if (value.length > 4) return null
+  if (value == null) return []
+  if (!Array.isArray(value)) return null
+  if (value.length > MAX_ATTACHMENTS) return null
 
-  const result = []
-  let totalBytes = 0
+  const ids = []
+  const seen = new Set()
   for (const item of value) {
-    const file = cleanDataUrl(
-      item?.data,
-      POST_MEDIA_MIMES,
-      base64Length(maxUploadBytes),
-    )
-    if (!file) return null
-
-    const payload = file.data.split(',')[1]
-    const byteSize = Math.floor((payload.length * 3) / 4)
-    totalBytes += byteSize
-    if (totalBytes > maxUploadBytes) return null
-
-    result.push({
-      type: file.mimeType.startsWith('video/') ? 'video' : 'image',
-      mimeType: file.mimeType,
-      name: asString(item?.name).trim().slice(0, 120) || 'Post attachment',
-      byteSize,
-      payload,
-    })
+    if (item && typeof item === 'object' && (item.data || item.payload)) return null
+    const id = parseMediaId(mediaIdFromReference(item))
+    if (!id) return null
+    if (!seen.has(id)) {
+      seen.add(id)
+      ids.push(id)
+    }
   }
-  return result
+  return ids
 }
 
-export async function persistPostMedia(media) {
-  if (!media.length) return []
+// Verifies the referenced uploads belong to the author, are ready, not already
+// attached to another post, and fit the per-post size budget. Returns
+// `{ media }` with the JSON stored on the post, or `{ error, status }`.
+export async function persistPostMedia(mediaIds, userId) {
+  if (!mediaIds.length) return { media: [] }
 
-  const stored = []
-  for (const item of media) {
-    const id = randomUUID()
-    const data = Buffer.from(item.payload, 'base64')
-    await query(
-      `INSERT INTO media_objects (id, mime_type, byte_size, data)
-       VALUES ($1, $2, $3, $4)`,
-      [id, item.mimeType, data.byteLength, data],
-    )
-    stored.push({
-      type: item.type,
-      mimeType: item.mimeType,
-      name: item.name,
-      url: `/api/media/${id}`,
-    })
-  }
-  return stored
-}
-
-// Used by GET /media/:id. Kept here so the route stays a thin HTTP wrapper.
-export async function readMediaObject(id) {
   const { rows } = await query(
-    'SELECT mime_type, byte_size, data FROM media_objects WHERE id = $1',
-    [id],
+    `SELECT id, user_id, original_name, mime_type, byte_size, category, status, deleted_at
+     FROM media_objects WHERE id = ANY($1::uuid[])`,
+    [mediaIds],
   )
-  const row = rows[0]
-  if (!row) return null
-  return { mimeType: row.mime_type, byteSize: row.byte_size, data: row.data }
+  if (rows.length !== mediaIds.length) {
+    return { status: 400, error: 'One of those attachments could not be found. Upload it again.' }
+  }
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const refs = []
+  let totalBytes = 0
+  for (const id of mediaIds) {
+    const row = byId.get(id)
+    if (
+      !row ||
+      !row.user_id ||
+      Number(row.user_id) !== Number(userId) ||
+      row.category !== 'post' ||
+      row.status !== 'ready' ||
+      row.deleted_at
+    ) {
+      return {
+        status: 400,
+        error: 'One of those attachments is not available for your post. Upload it again.',
+      }
+    }
+    totalBytes += Number(row.byte_size)
+    if (totalBytes > maxUploadBytes) {
+      const limit = `${Math.round((maxUploadBytes / 1_000_000) * 10) / 10} MB`
+      return {
+        status: 413,
+        error: `Keep post attachments under ${limit} total.`,
+      }
+    }
+    refs.push({
+      type: row.mime_type.startsWith('video/') ? 'video' : 'image',
+      mimeType: row.mime_type,
+      name: row.original_name || 'Post attachment',
+      url: `/api/media/${row.id}`,
+    })
+  }
+
+  // A media id may only be attached to one live post. Reusing the same file
+  // in several posts is what the old inline data model allowed; reject it so
+  // deleting one post can never orphan another post's attachment.
+  const used = await query(
+    `SELECT DISTINCT item->>'url' AS url
+     FROM posts p, jsonb_array_elements(COALESCE(p.media, '[]'::jsonb)) AS item
+     WHERE p.deleted_at IS NULL AND item->>'url' = ANY($1::text[])`,
+    [refs.map((ref) => ref.url)],
+  )
+  if (used.rows.length > 0) {
+    return { status: 409, error: 'One of those attachments is already used in another post.' }
+  }
+
+  return { media: refs }
 }

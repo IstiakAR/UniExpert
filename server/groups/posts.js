@@ -26,11 +26,13 @@ export function registerGroupPostRoutes(app, { route, requireAuth, writeLimiter 
 
     const body = asString(req.body?.body).trim()
     const media = cleanPostMedia(req.body?.media || [])
-    if (media === null) return fail(res, 400, 'Keep post attachments under 10 MB total and attach up to four files.')
+    if (media === null) return fail(res, 400, 'Attach up to four uploaded files. Upload files before posting.')
     if (body.length < 3 && media.length === 0) return fail(res, 400, 'Write a caption or add an attachment.')
     if (body.length > 600) return fail(res, 400, 'Keep posts under 600 characters.')
 
-    const storedMedia = await persistPostMedia(media)
+    const persisted = await persistPostMedia(media, req.user.id)
+    if (persisted.error) return fail(res, persisted.status || 400, persisted.error)
+    const storedMedia = persisted.media
     await query(
       `INSERT INTO posts (author_id, body, tag, group_id, visibility, media)
        VALUES ($1, $2, NULL, $3, 'group', $4)`,

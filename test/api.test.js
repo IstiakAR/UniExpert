@@ -635,7 +635,9 @@ describe('Posts', () => {
     })
     const postId = created.data.posts[0].id
     assert.equal(created.data.posts[0].commentCount, 0)
-    assert.equal(created.data.posts[0].author.profilePhoto, profilePhoto)
+    // Inline base64 profile photos are never echoed back to clients anymore.
+    // They are moved to object storage by the media migration script.
+    assert.equal(created.data.posts[0].author.profilePhoto, null)
 
     const reply = await http('POST', `/api/posts/${postId}/comments`, {
       cookie: readerLogin.cookie,
@@ -645,7 +647,7 @@ describe('Posts', () => {
     assert.equal(reply.data.comments.length, 1)
     assert.equal(reply.data.comments[0].body, 'Thursday works for me.')
     assert.equal(reply.data.comments[0].author.name, reader.name)
-    assert.equal(reply.data.comments[0].author.profilePhoto, profilePhoto)
+    assert.equal(reply.data.comments[0].author.profilePhoto, null)
 
     const feed = await http('GET', '/api/posts', { cookie: authorLogin.cookie })
     assert.equal(feed.data.posts[0].commentCount, 1)

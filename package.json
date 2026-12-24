@@ -16,9 +16,15 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "db:reset": "node --env-file-if-exists=.env server/reset-db.js",
     "admin:create": "node --env-file-if-exists=.env server/create-admin.js",
-    "dev:admin": "vite --config vite.admin.config.js"
+    "dev:admin": "vite --config vite.admin.config.js",
+    "media:migrate": "node --env-file-if-exists=.env scripts/migrate-media-to-storage.js",
+    "media:cleanup": "node --env-file-if-exists=.env scripts/media-cleanup.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
+    "@uppy/aws-s3": "^6.4.1",
+    "@uppy/core": "^6.5.0",
     "express": "^5.3.0",
     "lucide-react": "^1.51.0",
     "nodemailer": "^10.6.4",

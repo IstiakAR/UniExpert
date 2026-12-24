@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Hash, Paperclip, Plus, Send, Trash2, X } from 'lucide-react'
 import { api } from '../../lib/api'
+import { uploadFiles } from '../../lib/upload'
 import Avatar from './Avatar'
 import { DOMAIN_OPTIONS } from './shared'
 
-// Matches the server default, then the real value arrives from /api/config.
-const DEFAULT_MAX_BYTES = 2_800_000
+// Matches the server defaults, then the real value arrives from /api/config.
+const DEFAULT_MAX_BYTES = 50_000_000
+const DEFAULT_MAX_ATTACHMENTS = 4
+const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime']
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 function megabytes(bytes) {
   return `${Math.round((bytes / 1_000_000) * 10) / 10} MB`
@@ -33,15 +37,21 @@ export default function Composer({
   const [suggestions, setSuggestions] = useState([])
   const [media, setMedia] = useState([])
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadPercent, setUploadPercent] = useState(0)
   const [error, setError] = useState('')
   const [maxBytes, setMaxBytes] = useState(DEFAULT_MAX_BYTES)
+  const [maxAttachments, setMaxAttachments] = useState(DEFAULT_MAX_ATTACHMENTS)
+  const uploadAbortRef = useRef(null)
 
   useEffect(() => {
     let alive = true
     api.config()
       .then((data) => {
-        if (alive && Number.isFinite(data.maxUploadBytes)) {
-          setMaxBytes(data.maxUploadBytes)
+        if (!alive) return
+        if (Number.isFinite(data.maxUploadBytes)) setMaxBytes(data.maxUploadBytes)
+        if (Number.isInteger(data.media?.maxAttachments)) {
+          setMaxAttachments(data.media.maxAttachments)
         }
       })
       .catch(() => {
@@ -49,6 +59,7 @@ export default function Composer({
       })
     return () => {
       alive = false
+      uploadAbortRef.current?.abort()
     }
   }, [])
 
@@ -96,13 +107,19 @@ export default function Composer({
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || (body.trim().length < 3 && media.length === 0)) return
+    if (busy || uploading || (body.trim().length < 3 && media.length === 0)) return
     setBusy(true)
     setError('')
     try {
       const domainLabel = DOMAIN_OPTIONS.find((d) => d.id === domain)?.label || defaultTag || 'General'
       const legacyTag = selectedTags[0] ? `#${selectedTags[0]}` : domainLabel
-      await onCreate(body.trim(), legacyTag, media, domain, selectedTags)
+      await onCreate(
+        body.trim(),
+        legacyTag,
+        media.map((item) => item.id),
+        domain,
+        selectedTags,
+      )
       setBody('')
       setMedia([])
       setSelectedTags([])
@@ -115,58 +132,77 @@ export default function Composer({
     }
   }
 
-  async function readFile(file) {
-    if (file.type.startsWith('image/')) {
-      const bitmap = await createImageBitmap(file)
-      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(bitmap.width * scale)
-      canvas.height = Math.round(bitmap.height * scale)
-      canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      bitmap.close()
-      return { data: canvas.toDataURL('image/jpeg', 0.78), type: 'image', mimeType: 'image/jpeg', name: file.name }
-    }
-    if (file.size > maxBytes) {
-      throw new Error(`Keep each video under ${megabytes(maxBytes)}.`)
-    }
-    const data = await new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result)
-      reader.onerror = () => reject(new Error('Could not read that file.'))
-      reader.readAsDataURL(file)
-    })
-    return { data, type: 'video', mimeType: file.type, name: file.name }
-  }
-
   function close() {
+    uploadAbortRef.current?.abort()
     setOpen(false)
     setError('')
   }
 
+  function cancelUpload() {
+    uploadAbortRef.current?.abort()
+  }
+
+  async function removeAttachment(item) {
+    setMedia((current) => current.filter((entry) => entry.id !== item.id))
+    try {
+      await api.abortUpload(item.id)
+    } catch {
+      // Already attached or cleaned up by the server; the cleanup job handles
+      // anything that is left over.
+    }
+  }
+
+  // Files go straight from the browser to object storage. We only keep the
+  // returned media references, never the file bytes or base64.
   async function chooseFiles(event) {
     const files = Array.from(event.target.files || [])
     event.target.value = ''
     if (!files.length) return
     setError('')
-    if (media.length + files.length > 4) {
-      setError('Add up to four photos or videos to a post.')
+    if (media.length + files.length > maxAttachments) {
+      setError(`Add up to ${maxAttachments} photos or videos to a post.`)
       return
     }
+    for (const file of files) {
+      const allowed =
+        ALLOWED_IMAGE_TYPES.includes(file.type) || ALLOWED_VIDEO_TYPES.includes(file.type)
+      if (!allowed) {
+        setError('Attach an image, or an MP4, WebM or MOV video.')
+        return
+      }
+      if (file.size > maxBytes) {
+        setError(`Keep each file under ${megabytes(maxBytes)}.`)
+        return
+      }
+    }
+    const totalSize = [...media, ...files].reduce(
+      (total, item) => total + ('size' in item ? item.size : item.data?.size || 0),
+      0,
+    )
+    if (totalSize > maxBytes) {
+      setError(`These attachments are too large together. Keep the whole post under ${megabytes(maxBytes)}.`)
+      return
+    }
+
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    setUploading(true)
+    setUploadPercent(0)
     try {
-      for (const file of files) {
-        const isImage = file.type.startsWith('image/')
-        const isVideo = ['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)
-        if (!isImage && !isVideo) throw new Error('Attach an image, or an MP4, WebM or MOV video.')
-      }
-      const attachments = await Promise.all(files.map(readFile))
-      // Data URLs are base64, so compare encoded length against the encoded cap.
-      const encodedCap = Math.ceil((maxBytes * 4) / 3)
-      if ([...media, ...attachments].reduce((total, item) => total + item.data.length, 0) > encodedCap) {
-        throw new Error(`These attachments are too large together. Keep the whole post under ${megabytes(maxBytes)}.`)
-      }
-      setMedia((current) => [...current, ...attachments])
+      const uploaded = await uploadFiles(files, {
+        category: 'post',
+        signal: controller.signal,
+        onProgress: ({ percent }) => setUploadPercent(percent),
+      })
+      setMedia((current) => [...current, ...uploaded])
     } catch (err) {
-      setError(err.message || 'Could not add that file.')
+      if (err?.name !== 'AbortError') {
+        setError(err.message || 'Could not upload that file.')
+      }
+    } finally {
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+      setUploading(false)
+      setUploadPercent(0)
     }
   }
 
@@ -276,11 +312,15 @@ export default function Composer({
       </div>}
 
       <input ref={fileRef} className="composer-file-input" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple onChange={chooseFiles} />
+      {uploading && <div className="composer-uploading" role="status">
+        <span>Uploading… {uploadPercent}%</span>
+        <button type="button" className="composer-cancel" onClick={cancelUpload}>Cancel</button>
+      </div>}
       {media.length > 0 && <div className="composer-attachments">
-        {media.map((item, index) => <div className="composer-attachment" key={`${item.name}-${index}`}>
-          {item.type === 'video' ? <video src={item.data} muted /> : <img src={item.data} alt={item.name} />}
+        {media.map((item) => <div className="composer-attachment" key={item.id}>
+          {item.type === 'video' ? <video src={item.url} muted /> : <img src={item.url} alt={item.name} />}
           <span>{item.name}</span>
-          <button type="button" aria-label={`Remove ${item.name}`} onClick={() => setMedia((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={13} /></button>
+          <button type="button" aria-label={`Remove ${item.name}`} onClick={() => removeAttachment(item)}><Trash2 size={13} /></button>
         </div>)}
       </div>}
       <div className="composer-foot">
@@ -289,6 +329,7 @@ export default function Composer({
             type="button"
             className="composer-attach"
             onClick={() => fileRef.current?.click()}
+            disabled={uploading || media.length >= maxAttachments}
             aria-label="Attach photo or video"
             title="Attach photo or video"
           >
@@ -314,10 +355,10 @@ export default function Composer({
         <button
           type="submit"
           className="button button--primary button--sm"
-          disabled={busy || (body.trim().length < 3 && media.length === 0)}
+          disabled={busy || uploading || (body.trim().length < 3 && media.length === 0)}
         >
           <Send size={14} />
-          {busy ? 'Posting…' : 'Post'}
+          {busy ? 'Posting…' : uploading ? 'Uploading…' : 'Post'}
         </button>
       </div>
       {error && (

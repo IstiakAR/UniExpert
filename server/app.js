@@ -46,8 +46,10 @@ import {
 import { campusFromEmail, query, transaction } from './db.js'
 import { createRateLimiter } from './rate-limit.js'
 import { asString, cleanDataUrl, parseId } from './validation.js'
-import { cleanPostMedia, persistPostMedia, readMediaObject, uploadDir } from './posts/media.js'
+import { cleanPostMedia, persistPostMedia, uploadDir } from './posts/media.js'
 import { getVisiblePost, listComments, listPosts, listPostsFor, loadVisiblePost } from './posts/queries.js'
+import { MediaError, mediaIdFromReference, requireOwnedReadyMedia } from './media/service.js'
+import { registerMediaRoutes } from './media/routes.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/
 const ROLES = ['student', 'faculty', 'alumni', 'expert']
@@ -114,11 +116,9 @@ function cleanProfileData(value) {
       }
       result.mentorship = mentorship
     } else if (key === 'profilePhoto' || key === 'coverPhoto') {
-      if (
-        typeof item === 'string' &&
-        item.length <= 22000 &&
-        /^data:image\/(jpeg|png|webp);base64,/.test(item)
-      ) result[key] = item
+      // Photos live in object storage and are stored on users.profile_photo_id
+      // / cover_photo_id. Base64 data URLs are never saved or returned again.
+      continue
     } else if (PROFILE_RECORD_FIELDS[key] && Array.isArray(item)) {
       result[key] = item.slice(0, 40).map((record) => {
         const cleanRecord = {}
@@ -152,6 +152,27 @@ function profileDataForPublic(row) {
   return data
 }
 
+// Profile and cover photos are media references now. Rows migrated from the
+// old base64 model keep a non-data URL in profile_data until they are moved;
+// raw data URLs are never sent to clients.
+function userPhotoUrl(row, column, key) {
+  if (row[column]) return `/api/media/${row[column]}`
+  const legacy = row.profile_data?.[key]
+  if (typeof legacy === 'string' && legacy && !legacy.startsWith('data:')) return legacy
+  return undefined
+}
+
+function profileDataFor(row, includeHidden) {
+  const data = includeHidden ? cleanProfileData(row.profile_data) : profileDataForPublic(row)
+  const profilePhoto = userPhotoUrl(row, 'profile_photo_id', 'profilePhoto')
+  const coverPhoto = userPhotoUrl(row, 'cover_photo_id', 'coverPhoto')
+  if (profilePhoto) data.profilePhoto = profilePhoto
+  else delete data.profilePhoto
+  if (coverPhoto) data.coverPhoto = coverPhoto
+  else delete data.coverPhoto
+  return data
+}
+
 const publicUser = (row) =>
   row
     ? {
@@ -166,7 +187,7 @@ const publicUser = (row) =>
         studyYear: row.study_year || '',
         location: row.location || '',
         interests: Array.isArray(row.interests) ? row.interests : [],
-        profileData: profileDataForPublic(row),
+        profileData: profileDataFor(row, false),
         email: row.profile_data?.emailVisible ? row.email : undefined,
         registrationNumber: row.profile_data?.registrationNumberVisible
           ? row.registration_number || undefined
@@ -188,7 +209,7 @@ const privateUser = (row) => row
       ...publicUser(row),
       email: row.email,
       registrationNumber: row.registration_number || '',
-      profileData: row.profile_data || {},
+      profileData: profileDataFor(row, true),
       googleLinked: Boolean(row.google_linked),
     }
   : null
@@ -319,6 +340,10 @@ export function createApp() {
     name: 'write',
     ...config.rateLimit.write,
   })
+  const uploadLimiter = createRateLimiter({
+    name: 'upload',
+    ...config.rateLimit.upload,
+  })
   const oauthLimiter = createRateLimiter({
     name: 'oauth',
     windowMs: 15 * 60 * 1000,
@@ -333,35 +358,26 @@ export function createApp() {
     res.setHeader('Cache-Control', 'public, max-age=300')
     res.json({
       maxUploadBytes: config.maxUploadBytes,
+      maxProfileBytes: config.maxProfileBytes,
       mediaStorage: config.mediaStorage,
+      media: {
+        multipartThresholdBytes: config.media.multipartThresholdBytes,
+        multipartChunkBytes: config.media.multipartChunkBytes,
+        uploadConcurrency: config.media.uploadConcurrency,
+        maxAttachments: config.media.maxAttachments,
+      },
+      uploadUrls: {
+        authorize: '/api/uploads',
+        sign: '/api/uploads/sign',
+      },
     })
   })
 
   // ---------- Media ----------
 
-  // Attachments are immutable: the id is a fresh UUID per upload, so the
-  // response can be cached forever at the edge.
-  //
-  // New URLs use /api/media/:id so a host only has to route the /api prefix
-  // (Vercel rewrites, for example). /media/:id stays for older rows.
-  const MEDIA_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const serveMedia = route(async (req, res) => {
-    if (!MEDIA_ID_RE.test(req.params.id)) {
-      return fail(res, 404, 'That attachment could not be found.')
-    }
-    const file = await readMediaObject(req.params.id)
-    if (!file) return fail(res, 404, 'That attachment could not be found.')
-
-    res.setHeader('Content-Type', file.mimeType)
-    res.setHeader('Content-Length', String(file.byteSize))
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Disposition', 'inline')
-    res.end(file.data)
-  })
-
-  app.get('/api/media/:id', serveMedia)
-  app.get('/media/:id', serveMedia)
+  // Upload authorization, Uppy multipart signing, completion verification and
+  // media delivery (302 to object storage, or legacy BYTEA bytes).
+  registerMediaRoutes(app, { route, requireAuth, uploadLimiter })
 
   app.get('/api/health', route(async (_req, res) => {
     let database = 'ok'
@@ -821,7 +837,11 @@ export function createApp() {
     const studyYear = asString(req.body?.studyYear).trim()
     const location = asString(req.body?.location).trim()
     const role = asString(req.body?.role).trim() || req.user.role
-    const profileData = cleanProfileData(req.body?.profileData)
+    const rawProfileData =
+      req.body?.profileData && typeof req.body.profileData === 'object' && !Array.isArray(req.body.profileData)
+        ? req.body.profileData
+        : {}
+    const profileData = cleanProfileData(rawProfileData)
     const interests = Array.isArray(req.body?.interests)
       ? [
           ...new Set(
@@ -884,11 +904,47 @@ export function createApp() {
       return fail(res, 400, 'Your profile details are too large to save.')
     }
 
+    // Profile and cover photos are uploaded first; the profile only saves a
+    // reference to an owned, ready media row of the matching category.
+    const hasProfilePhoto = Object.hasOwn(rawProfileData, 'profilePhoto')
+    const hasCoverPhoto = Object.hasOwn(rawProfileData, 'coverPhoto')
+    const photoUpdates = {}
+    for (const [key, column, category, label] of [
+      ['profilePhoto', 'profile_photo_id', 'profile', 'profile photo'],
+      ['coverPhoto', 'cover_photo_id', 'cover', 'cover photo'],
+    ]) {
+      if (!Object.hasOwn(rawProfileData, key)) continue
+      const value = rawProfileData[key]
+      if (value == null || value === '') {
+        photoUpdates[column] = null
+        continue
+      }
+      const mediaId = mediaIdFromReference(value)
+      const owned = mediaId
+        ? await requireOwnedReadyMedia(req.user.id, mediaId, category)
+        : null
+      if (!owned) {
+        return fail(res, 400, `Upload your ${label} again before saving your profile.`)
+      }
+      photoUpdates[column] = mediaId
+    }
+
     const result = await transaction(async (db) => {
       const { rows: [previous] } = await db.query(
         'SELECT profile_data, mentorship_generated_on FROM users WHERE id = $1 FOR NO KEY UPDATE', [req.user.id],
       )
       const now = Date.now()
+      // Keep a legacy inline photo (never exposed to clients) until the media
+      // migration moves it, so editing the rest of the profile does not drop
+      // a picture the member has not replaced yet.
+      const savedData = { ...profileData }
+      for (const [key, provided] of [
+        ['profilePhoto', hasProfilePhoto],
+        ['coverPhoto', hasCoverPhoto],
+      ]) {
+        const legacy = previous?.profile_data?.[key]
+        if (!provided && typeof legacy === 'string' && legacy) savedData[key] = legacy
+      }
       const settings = canManageMentorship ? profileData.mentorship : undefined
       if (settings?.fixedDate && settings.fixedDate !== previous?.profile_data?.mentorship?.fixedDate &&
           !profileScheduleForDate(settings, settings.fixedDate, now)) {
@@ -898,9 +954,15 @@ export function createApp() {
         `UPDATE users
          SET name = $1, about = $2, headline = $3, department = $4, study_year = $5,
              location = $6, interests = $7, role = $8, profile_data = $9,
+             profile_photo_id = CASE WHEN $11 THEN $12::uuid ELSE profile_photo_id END,
+             cover_photo_id = CASE WHEN $13 THEN $14::uuid ELSE cover_photo_id END,
              updated_at = now()
          WHERE id = $10 RETURNING ${USER_WITH_GOOGLE}`,
-        [name, about, headline, department, studyYear, location, interests, role, profileData, req.user.id],
+        [
+          name, about, headline, department, studyYear, location, interests, role, savedData, req.user.id,
+          hasProfilePhoto, photoUpdates.profile_photo_id ?? null,
+          hasCoverPhoto, photoUpdates.cover_photo_id ?? null,
+        ],
       )
       if (previous?.profile_data?.mentorship || profileData.mentorship) {
         const date = campusDate(now)
@@ -1153,13 +1215,15 @@ export function createApp() {
     const tagSlugs = cleanTagList(req.body?.tags)
     const media = cleanPostMedia(req.body?.media || [])
 
-    if (media === null) return fail(res, 400, 'Keep post attachments under 10 MB total and attach up to four files.')
+    if (media === null) return fail(res, 400, 'Attach up to four uploaded files. Upload files before posting.')
     if (body.length < 3 && media.length === 0) return fail(res, 400, 'Write a caption or add an attachment.')
     if (body.length > 600) {
       return fail(res, 400, 'Keep posts under 600 characters.')
     }
 
-    const storedMedia = await persistPostMedia(media)
+    const persisted = await persistPostMedia(media, req.user.id)
+    if (persisted.error) return fail(res, persisted.status || 400, persisted.error)
+    const storedMedia = persisted.media
 
     const inserted = await query(
       'INSERT INTO posts (author_id, body, tag, domain, media) VALUES ($1, $2, $3, $4, $5) RETURNING id',
@@ -1346,6 +1410,9 @@ export function createApp() {
     }
     if (error instanceof URIError) {
       return fail(res, 400, 'The request address is malformed.')
+    }
+    if (error instanceof MediaError || (error?.expose && error?.status)) {
+      return fail(res, error.status || 400, error.message || 'That request was not valid.')
     }
 
     // Translate database constraint violations without exposing SQL details.

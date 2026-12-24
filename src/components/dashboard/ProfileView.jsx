@@ -22,6 +22,7 @@ import {
   ThumbsUp,
   UserRoundCheck,
 } from 'lucide-react'
+import { uploadFiles } from '../../lib/upload'
 import ModePicker from '../mentorship/ModePicker'
 import { campusDate, modeLabels, sessionDate } from '../mentorship/sessionDisplay'
 import Avatar from './Avatar'
@@ -203,42 +204,43 @@ function HistoryList({ section, records = [], expanded, onToggle }) {
   )
 }
 
-async function compressProfileImage(file, kind) {
+const PROFILE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+// Crops the chosen picture to the slot's aspect ratio and encodes a compact
+// JPEG. The result is uploaded straight to object storage, so the profile
+// only ever stores a media reference instead of a base64 data URL.
+async function prepareProfileImage(file, kind) {
   const bitmap = await createImageBitmap(file)
-  const cover = kind === 'cover'
-  let width = cover ? 1000 : 360
-  let height = cover ? 320 : 360
-  const targetRatio = width / height
-  const sourceRatio = bitmap.width / bitmap.height
-  let sourceX = 0
-  let sourceY = 0
-  let sourceWidth = bitmap.width
-  let sourceHeight = bitmap.height
-  if (sourceRatio > targetRatio) {
-    sourceWidth = bitmap.height * targetRatio
-    sourceX = (bitmap.width - sourceWidth) / 2
-  } else {
-    sourceHeight = bitmap.width / targetRatio
-    sourceY = (bitmap.height - sourceHeight) / 2
-  }
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('Could not process that image.')
-  context.drawImage(bitmap, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, width, height)
-  let data = canvas.toDataURL('image/jpeg', 0.62)
-  while (data.length > 13000 && width > 220) {
-    width = Math.round(width * 0.8)
-    height = Math.round(height * 0.8)
+  try {
+    const cover = kind === 'cover'
+    const width = cover ? 1000 : 360
+    const height = cover ? 320 : 360
+    const targetRatio = width / height
+    const sourceRatio = bitmap.width / bitmap.height
+    let sourceX = 0
+    let sourceY = 0
+    let sourceWidth = bitmap.width
+    let sourceHeight = bitmap.height
+    if (sourceRatio > targetRatio) {
+      sourceWidth = bitmap.height * targetRatio
+      sourceX = (bitmap.width - sourceWidth) / 2
+    } else {
+      sourceHeight = bitmap.width / targetRatio
+      sourceY = (bitmap.height - sourceHeight) / 2
+    }
+    const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Could not process that image.')
     context.drawImage(bitmap, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, width, height)
-    data = canvas.toDataURL('image/jpeg', 0.46)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+    if (!blob) throw new Error('Could not process that image.')
+    if (blob.size > 2_000_000) throw new Error('Choose a smaller image file.')
+    return new File([blob], `${cover ? 'cover' : 'profile'}.jpg`, { type: 'image/jpeg' })
+  } finally {
+    bitmap.close()
   }
-  bitmap.close()
-  if (data.length > 13000) throw new Error('Choose a smaller image file.')
-  return data
 }
 
 function joined(value) {
@@ -294,6 +296,8 @@ export default function ProfileView({
   const [mentorshipActionError, setMentorshipActionError] = useState('')
   const profilePhotoRef = useRef(null)
   const coverPhotoRef = useRef(null)
+  const photoAbortRef = useRef(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
   const mentorEditorRef = useRef(null)
   const scrollToMentorEditor = useRef(false)
   const [form, setForm] = useState(() => ({
@@ -373,6 +377,8 @@ export default function ProfileView({
     scrollToMentorEditor.current = false
     mentorEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [editing])
+
+  useEffect(() => () => photoAbortRef.current?.abort(), [])
 
   function updateField(event) {
     setForm((current) => ({
@@ -574,17 +580,32 @@ export default function ProfileView({
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    if (!file.type.startsWith('image/')) {
-      setPhotoError('Choose an image file.')
+    if (!PROFILE_IMAGE_TYPES.includes(file.type)) {
+      setPhotoError('Choose a JPG, PNG or WebP image.')
       return
     }
+    const controller = new AbortController()
+    photoAbortRef.current?.abort()
+    photoAbortRef.current = controller
+    setPhotoError('')
+    setPhotoBusy(true)
     try {
-      setPhotoError('')
-      const photo = await compressProfileImage(file, kind)
-      updateProfileData(kind === 'cover' ? 'coverPhoto' : 'profilePhoto', photo)
+      const prepared = await prepareProfileImage(file, kind)
+      const [uploaded] = await uploadFiles([prepared], {
+        category: kind === 'cover' ? 'cover' : 'profile',
+        signal: controller.signal,
+      })
+      updateProfileData(kind === 'cover' ? 'coverPhoto' : 'profilePhoto', uploaded.url)
       setEditing(true)
     } catch (error) {
-      setPhotoError(error.message || 'Could not load that image.')
+      if (error?.name !== 'AbortError') {
+        setPhotoError(error.message || 'Could not upload that image.')
+      }
+    } finally {
+      if (photoAbortRef.current === controller) {
+        photoAbortRef.current = null
+        setPhotoBusy(false)
+      }
     }
   }
 
@@ -632,8 +653,13 @@ export default function ProfileView({
             aria-label="Choose cover photo"
             onChange={(event) => selectProfileImage(event, 'cover')}
           />
-          <button type="button" className="profile-cover-change" onClick={() => coverPhotoRef.current?.click()}>
-            <ImagePlus size={14} /> Change cover
+          <button
+            type="button"
+            className="profile-cover-change"
+            disabled={photoBusy}
+            onClick={() => coverPhotoRef.current?.click()}
+          >
+            <ImagePlus size={14} /> {photoBusy ? 'Uploading…' : 'Change cover'}
           </button>
         </div>
         <div className="profile-card-body">
@@ -653,7 +679,13 @@ export default function ProfileView({
                 alt={`${user.name} profile`}
               />
             ) : <Avatar name={user.name} size="lg" />}
-            <button type="button" className="profile-picture-change" aria-label="Change profile picture" onClick={() => profilePhotoRef.current?.click()}>
+            <button
+              type="button"
+              className="profile-picture-change"
+              aria-label="Change profile picture"
+              disabled={photoBusy}
+              onClick={() => profilePhotoRef.current?.click()}
+            >
               <Camera size={14} />
             </button>
           </div>

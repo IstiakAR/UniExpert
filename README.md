@@ -189,6 +189,20 @@ take precedence).
 | `APP_ORIGIN` | `http://localhost:5173` | Public member-app URL used to redirect back after sign-in. Ignored in production, where `PRODUCTION_ORIGIN` in `server/config.js` wins. |
 | `GOOGLE_ALLOWED_DOMAINS` | `du.ac.bd` | Comma-separated email domains allowed to use Google sign-in. Subdomains match, so `du.ac.bd` covers `cs.du.ac.bd` and `math.du.ac.bd`. |
 | `GOOGLE_HOSTED_DOMAIN` | empty | Optional Workspace domain passed to Google's account chooser. |
+| `MEDIA_BUCKET` | empty | Bucket that holds uploaded files. Uploads are disabled while the storage variables are unset. |
+| `AWS_ENDPOINT_URL_S3` | empty | S3-compatible endpoint from your Neon branch (path-style requests are forced). |
+| `AWS_REGION` | `us-east-1` | Bucket region, e.g. `ap-southeast-1`. |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | empty | Neon storage credential with the `storage:read` and `storage:write` scopes. |
+| `MEDIA_BUCKET_ACCESS` | `private` | `private` redirects to short-lived signed GET URLs; `public_read` serves public media from plain bucket URLs. |
+| `MAX_UPLOAD_BYTES` | `50000000` | Per-file (and per-post total) ceiling in bytes. |
+| `MAX_PROFILE_BYTES` | `2000000` | Ceiling for profile and cover photos. |
+| `MEDIA_MULTIPART_THRESHOLD_BYTES` | `10485760` | Files above this size use S3 multipart upload. |
+| `MEDIA_MULTIPART_CHUNK_BYTES` | `10485760` | Multipart part size (minimum 5 MiB enforced). |
+| `MEDIA_UPLOAD_CONCURRENCY` | `3` | Concurrent part uploads (capped at 10). |
+| `MEDIA_MAX_PENDING_UPLOADS` | `20` | Unfinished uploads allowed per member. |
+| `MEDIA_USER_QUOTA_BYTES` | `262144000` | Total stored bytes allowed per member (250 MiB). |
+| `MEDIA_UPLOAD_URL_TTL_SECONDS` / `MEDIA_DOWNLOAD_URL_TTL_SECONDS` | `300` / `300` | Lifetime of presigned upload and download URLs. |
+| `UPLOAD_RATE_LIMIT_MAX` / `_WINDOW_MS` | `120` / `60000` | Upload authorization and signing calls per IP. |
 
 ### Institutional Gmail sign-in
 
@@ -230,6 +244,82 @@ How it behaves:
 Without credentials the button is disabled with a clear message, and the OAuth
 routes answer `503` rather than failing halfway through.
 
+## File storage
+
+Post attachments and profile/cover photos live in **Neon Object Storage** (an
+S3-compatible bucket); Postgres keeps only metadata. File bytes never pass
+through Express on upload. The flow is:
+
+1. The browser asks `POST /api/uploads` for authorization with the file name,
+   type and size. The server authenticates the member, validates the type,
+   extension, size, attachment count, pending-upload cap and per-user quota,
+   reserves a pending `media_objects` row with a random key
+   (`<category>/<uuid>.<ext>`), and returns presigned URL(s).
+2. Small files receive one presigned `PUT`. Larger files receive a presigned
+   multipart create URL; the browser (Uppy AWS S3) asks `POST /api/uploads/sign`
+   for each part, lists uploaded parts to resume, completes, or aborts.
+3. The browser uploads directly to the bucket, then calls
+   `POST /api/uploads/:id/complete`. The server checks the object with
+   `HeadObject` (exists, exact size, content type) before marking the row
+   `ready`; a mismatch deletes the object and fails the upload.
+4. The composer/profile saves the returned media UUID on the post or user
+   (`profile_photo_id` / `cover_photo_id`).
+5. `GET /api/media/:id` (and the legacy `/media/:id`) authenticates the viewer,
+   checks visibility (post audience, group membership, ownership, profile/cover
+   visibility) and redirects with `302` to a short-lived signed URL, or streams
+   a not-yet-migrated legacy BYTEA row unchanged.
+
+### Bucket setup
+
+1. In the Neon console, open the branch that backs production and create a
+   bucket. Copy the branch's S3 endpoint and region.
+2. Create a storage credential with the `storage:read` and `storage:write`
+   scopes and note the access key pair.
+3. Allow the browser to upload directly with a CORS rule on the bucket that
+   permits your app origin, `GET`/`PUT`/`POST`/`DELETE`/`HEAD`, the
+   `Content-Type` header (signed on uploads), and exposes `ETag` and
+   `Location` (Uppy reads both):
+
+   ```bash
+   aws s3api put-bucket-cors --bucket "$MEDIA_BUCKET" \
+     --endpoint-url "$AWS_ENDPOINT_URL_S3" \
+     --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://uniexpert.vercel.app","http://localhost:5173"],"AllowedMethods":["GET","PUT","POST","DELETE","HEAD"],"AllowedHeaders":["Content-Type"],"ExposeHeaders":["ETag","Location"],"MaxAgeSeconds":3000}]}'
+   ```
+
+   Add your preview domain too if previews should upload. Neon does not enforce
+   S3 lifecycle rules, so abandoned multipart uploads are cleaned up by the
+   script below rather than a bucket rule.
+4. Set `MEDIA_BUCKET`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`,
+   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` locally and in Vercel.
+   `/api/config` reports `mediaStorage: "object"` once they are picked up.
+
+### Migrating existing media
+
+Migration is a separate, rerunnable script. It is dry-run by default, verifies
+each uploaded object with `HeadObject` (existence and exact byte length) before
+switching a row over, logs failures without stopping, and never deletes the
+original BYTEA/base64 copy.
+
+```bash
+npm run db:migrate                            # adds migration 025 (media storage columns)
+npm run media:migrate -- --dry-run            # report what would move
+npm run media:migrate -- --apply              # upload, verify, record object keys
+npm run media:migrate -- --apply --category=profile --limit=50
+```
+
+Re-running is safe: rows that already have an object key are skipped, and an
+interrupted profile/cover migration reuses its pending upload. Once you are
+satisfied, the cleanup script reclaims space; it is dry-run until `--apply`,
+and legacy BYTEA bytes are only cleared when you also pass
+`--purge-legacy-bytes` (after re-verifying the object exists with the expected
+size):
+
+```bash
+npm run media:cleanup                                  # report stale pending, multipart and orphaned media
+npm run media:cleanup -- --apply                       # expire stale uploads, abort multipart, delete orphans
+npm run media:cleanup -- --apply --purge-legacy-bytes  # also null legacy BYTEA copies
+```
+
 ## Tests
 
 ```bash
@@ -266,6 +356,13 @@ the suite somewhere else. The role that creates the test database needs
   and foreign keys with `ON DELETE CASCADE`. Multi-step writes (registration +
   session, reacting + counter update) run in transactions. Posts are
   soft-deleted via `deleted_at`.
+- **Media** — `server/storage/` wraps the S3 client and presigning,
+  `server/media/` owns upload authorization, completion verification, delivery
+  and cleanup, and `src/lib/upload.js` drives Uppy in the browser. Post
+  attachments keep the same JSON shape (`{ url, type, name }`); profile and
+  cover photos are stored as `profile_photo_id` / `cover_photo_id` references
+  and exposed as `profilePhoto` / `coverPhoto` URLs. Legacy rows without an
+  object key still serve from BYTEA; see **File storage** above.
 - **Schema** — `server/migrations/` is the single source of truth and is
   versioned by `schema_migrations`. Edit an existing migration only before it
   has been shared; afterwards add a new numbered file. The schema already
@@ -325,8 +422,13 @@ Apply the usual database migration before deploying the serverless API.
 | Method | Route                          | Purpose                              |
 | ------ | ------------------------------ | ------------------------------------ |
 | GET    | `/api/health`                  | Liveness + database check            |
-| GET    | `/api/config`                  | Upload ceiling and storage mode      |
-| GET    | `/api/media/:id`               | Stored attachment (cached forever)   |
+| GET    | `/api/config`                  | Upload limits and storage mode       |
+| POST   | `/api/uploads`                 | Authorize an upload, reserve a media row |
+| POST   | `/api/uploads/sign`            | Sign a single PUT or multipart call  |
+| POST   | `/api/uploads/:id/complete`    | Verify the stored object and mark ready |
+| POST   | `/api/uploads/:id/abort`       | Cancel an upload and clean up        |
+| DELETE | `/api/uploads/:id`             | Same as abort                        |
+| GET    | `/api/media/:id`               | Authorized delivery (302 to storage, or legacy bytes); `/media/:id` is an alias |
 | POST   | `/api/auth/register`           | Join with a valid email address      |
 | POST   | `/api/auth/login`              | Sign in                              |
 | POST   | `/api/auth/logout`             | Revoke the current session           |
@@ -416,6 +518,11 @@ the same Express app as a serverless function. Neon provides Postgres.
    | `DATABASE_POOL_MAX` | `2` |
    | `SEED_DEMO_DATA` | `0` |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | only if using Gmail sign-in |
+   | `MEDIA_BUCKET` | Neon Object Storage bucket name |
+   | `AWS_ENDPOINT_URL_S3` | Branch storage endpoint (`https://<branch>.storage.<...>.aws.neon.tech`) |
+   | `AWS_REGION` | Branch region, e.g. `ap-southeast-1` |
+   | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Neon storage credential (`storage:read` + `storage:write`) |
+   | `MAX_UPLOAD_BYTES` / `MAX_PROFILE_BYTES` | Optional overrides for the upload ceilings |
 
 4. **Deploy.** `vercel.json` builds `npm run build`, serves `dist/`, and routes
    `/api/*` to `api/index.js`. Add the production redirect URI above to the
@@ -423,13 +530,15 @@ the same Express app as a serverless function. Neon provides Postgres.
 
 Notes that matter on a serverless host:
 
-- **Uploads are stored in Postgres** (`media_objects`) and served from
-  `/api/media/<uuid>` with an immutable cache header. Vercel's filesystem is
-  read-only and temporary, so writing files to `server/uploads` would lose every
-  attachment. Bytes in Neon survive restarts and can be cached at the edge.
-- **Request bodies cap at 2.8 MB decoded** (`MAX_UPLOAD_BYTES`), because Vercel
-  rejects bodies over ~4.5 MB and base64 inflates by a third. The composer reads
-  the real limit from `/api/config` and says so before an upload fails.
+- **Media bytes never pass through the function.** The browser uploads directly
+  to Neon Object Storage using presigned URLs; Express only signs URLs, writes
+  `media_objects` metadata and redirects `GET /api/media/:id` to storage. This
+  avoids Vercel's ~4.5 MB request-body limit for uploads. Vercel's filesystem is
+  read-only and temporary, so nothing is written to disk.
+- **Delivery is authorized, not public.** `GET /api/media/:id` requires a
+  signed-in viewer and only redirects when the viewer can see the post/profile
+  that owns the media; signed URLs expire after `MEDIA_DOWNLOAD_URL_TTL_SECONDS`.
+  (Legacy BYTEA rows still stream through Express until migrated.)
 - **Rate limits use Postgres** automatically on Vercel (`RATE_LIMIT_STORE`),
   since an in-memory Map resets on every cold start and instance.
 - **Migrations do not run in the function.** Use `npm run db:migrate` before
@@ -458,9 +567,19 @@ Notes that matter on a serverless host:
   Postgres FTS or a search service.
 - Messaging is a browser-local preview. There is no message API, delivery,
   read state, or unread count, and clearing site data erases the threads.
-- Media is stored in Postgres, which is simple but not a CDN: very large video
-  libraries would be better served from object storage. Vercel's ~4.5 MB request
-  limit also caps uploads at 2.8 MB decoded there.
+- Object storage is a single region with no CDN in front of it, and Neon may
+  return `503 SlowDown` under burst load; the upload client retries transient
+  failures, but very large video libraries would benefit from a CDN later.
+- Neon Object Storage does not enforce S3 lifecycle rules, so abandoned
+  multipart uploads are only cleaned up when `npm run media:cleanup -- --apply`
+  runs (schedule it, e.g. as a cron job, in production).
+- Media delivery requires a signed-in member (`401` for anonymous requests);
+  public post links shared outside the app will not render their attachments.
+- Role-request evidence and other `POST`-body documents are still stored as
+  base64/BYTEA; only post attachments and profile/cover photos use object
+  storage.
+- The free Neon project includes 5 GB of object storage; per-user quota defaults
+  to 250 MiB (`MEDIA_USER_QUOTA_BYTES`) and the total should be monitored.
 
 ---
 
@@ -519,3 +638,11 @@ Notes that matter on a serverless host:
   - **Reports & Moderation tab:** Review flagged posts/questions and either remove offending content & resolve or dismiss.
   - **Verification & Expertise:** `PATCH /admin/api/users/:id/status` supports a `reason` and notifies the member; added `/admin/api/expertise-tags` for per-tag expertise verification.
 - **Tests:** Added `test/phase45.test.js` (2/2 passing; total new suites: 7/7 passing, 0 failures).
+
+### 7. Object Storage Uploads (Neon Object Storage / S3)
+- **Database Migration:** Added `server/migrations/025_media_object_storage.sql` — extends `media_objects` with `user_id`, `object_key`, `original_name`, `category`, `status`, multipart upload id, timestamps and constraints; adds `users.profile_photo_id` / `cover_photo_id`. Existing `data` rows are untouched (nullable) for non-destructive migration.
+- **Direct Browser Uploads:** `POST /api/uploads` validates metadata (type, extension, size, attachment count, pending cap, per-user quota), reserves a pending row with a random key and returns presigned single-PUT or multipart URLs; `POST /api/uploads/sign` signs Uppy's multipart create/part/list/complete/abort calls; `POST /api/uploads/:id/complete` verifies with `HeadObject` (existence, size, type) before marking ready. File bytes never pass through Express.
+- **Delivery (`GET /api/media/:id` and `/media/:id`):** Authenticates the viewer, checks post/group/ownership visibility and redirects to a short-lived signed URL (or streams legacy BYTEA rows unchanged). Legacy base64 profile photos are never returned to clients.
+- **Uppy Client (`src/lib/upload.js`):** Single-PUT above/below threshold, multipart with 10 MiB chunks, 3 concurrent parts, retries, progress, cancel and cleanup of reserved uploads on failure; wired into `Composer.jsx` and `ProfileView.jsx`.
+- **Scripts:** `npm run media:migrate` (dry-run by default, `--apply` to upload/verify/record, idempotent, preserves originals) and `npm run media:cleanup` (stale pending/multipart/orphan cleanup; `--purge-legacy-bytes --apply` explicitly reclaims BYTEA).
+- **Tests:** Added `test/media-storage.test.js` with 25 tests using a stubbed S3 client (upload authorization/validation/quota, single/multipart lifecycle, ownership, delivery rules, legacy compatibility, profile/cover migration, cleanup helpers). Full suite: 113/113 passing.

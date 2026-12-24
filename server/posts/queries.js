@@ -51,7 +51,12 @@ export async function listPosts(viewerId, { groupId = null, authorId = null, pos
   const { rows } = await query(
     `SELECT posts.*, users.name AS author_name, users.role AS author_role,
             users.campus AS author_campus,
-            users.profile_data->>'profilePhoto' AS author_profile_photo,
+            CASE
+              WHEN users.profile_photo_id IS NOT NULL
+                THEN '/api/media/' || users.profile_photo_id::text
+              WHEN users.profile_data->>'profilePhoto' NOT LIKE 'data:%'
+                THEN users.profile_data->>'profilePhoto'
+            END AS author_profile_photo,
             (SELECT COUNT(*)::int FROM post_comments
               WHERE post_id = posts.id AND deleted_at IS NULL) AS comment_count,
             COALESCE(
@@ -84,7 +89,12 @@ export async function listComments(postId) {
   const { rows } = await query(
     `SELECT post_comments.*, users.name AS author_name,
             users.role AS author_role, users.campus AS author_campus,
-            users.profile_data->>'profilePhoto' AS author_profile_photo
+            CASE
+              WHEN users.profile_photo_id IS NOT NULL
+                THEN '/api/media/' || users.profile_photo_id::text
+              WHEN users.profile_data->>'profilePhoto' NOT LIKE 'data:%'
+                THEN users.profile_data->>'profilePhoto'
+            END AS author_profile_photo
      FROM post_comments
      JOIN users ON users.id = post_comments.author_id
      WHERE post_comments.post_id = $1 AND post_comments.deleted_at IS NULL
